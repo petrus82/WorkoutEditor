@@ -10,18 +10,12 @@ module;
 #include <QIcon>
 #include <QList>
 
-export module workoutitem;
+export module workoutmodel;
 import std;
 import workoutlib;
+import workoutcommon;
 
 using namespace Workouts;
-
-export enum class NodeType 
-{
-    WorkoutType,
-    IntervalType,
-    RepeatType,
-};
 
 export class WorkoutModel : public QStandardItemModel
 { 
@@ -35,9 +29,23 @@ public:
         QObject::connect(this, &WorkoutModel::dataChanged, this, &WorkoutModel::onDataChanged);
     }
 
+    Interval *getInterval(const QStandardItem *item)
+    {
+        if (!item) {return nullptr;}
 
+        const QVariant value = item->data(std::to_underlying(Roles::PathRole));
+        if (!value.isValid()) {return nullptr;}
+
+        const auto path = value.value<std::vector<std::size_t>>();
+        return resolveInterval(path);
+    }
+    Interval *getInterval(const QModelIndex &index)
+    {
+        return getInterval(itemFromIndex(index));
+    }
+    
 signals:
-    void dataChanged();
+    void typeChanged(NodeType type);
 
 public slots:
     void onDataChanged()
@@ -93,12 +101,12 @@ private:
             powerZone = retVal.value();
         }
 
-        if (powerZone >= m_zoneColors.size() || m_zoneColors.size() < powerZone)
+        if (powerZone < 1 || powerZone > m_zoneColors.size())
         {
             item->setData(QColor(Qt::lightGray), Qt::DecorationRole);
         } else 
         {
-            item->setData(m_zoneColors.at(powerZone), Qt::DecorationRole);
+            item->setData(m_zoneColors.at(powerZone - 1), Qt::DecorationRole);
         }
         setRowHeight(item);
         parentItem->appendRow(item);
@@ -162,17 +170,6 @@ private:
         return nullptr;
     }
 
-    Interval *getInterval(const QStandardItem *item)
-    {
-        if (!item) {return nullptr;}
-
-        const QVariant value = item->data(std::to_underlying(Roles::PathRole));
-        if (!value.isValid()) {return nullptr;}
-
-        const auto path = value.value<std::vector<std::size_t>>();
-        return resolveInterval(path);
-    }
-
 private:
     enum class Roles 
     {
@@ -186,4 +183,4 @@ private:
 };
 Q_DECLARE_METATYPE(std::vector<std::size_t>)
 
-#include "workoutitem.moc"
+#include "workoutmodel.moc"

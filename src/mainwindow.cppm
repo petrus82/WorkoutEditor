@@ -25,11 +25,14 @@ module;
 export module mainwindow;
 import std;
 import workoutlib;
-import workoutitem;
+import workoutmodel;
+import workoutcommon;
+import workoutview;
 
 using namespace Qt::StringLiterals;
 using namespace QColorConstants;
 using Workout = std::unique_ptr<Workouts::Workout>;
+using namespace Colors;
 
 export class MainWindowUI : public QMainWindow
 {
@@ -45,8 +48,8 @@ public:
       m_workout->addInterval(Interval{Intensity{IntensityPair{160, 210}, IntensityUnit::Watts, 320}, std::chrono::seconds(600)});
       m_workout->setFtp(320);
       Interval hit{Intensity{IntensityPair{105, 120}, IntensityUnit::PercentFTP, 320}, std::chrono::seconds(30)};
-      hit.addSubInterval(Interval{Intensity{IntensityPair{55,60}, IntensityUnit::Watts, 320}, std::chrono::seconds(30)});
-      hit.addSubInterval(Interval{Intensity{IntensityPair{1,1}, IntensityUnit::PowerZone, 320}, std::chrono::minutes(10)});
+      hit.addSubInterval(Interval{Intensity{IntensityPair{55,60}, IntensityUnit::PercentFTP, 320}, std::chrono::seconds(30)});
+      hit.addSubInterval(Interval{Intensity{IntensityPair{50,54}, IntensityUnit::PercentFTP, 320}, std::chrono::minutes(5)});
       hit.addRepeat(Repeat{.begin=-1, .end=0, .times=12});
       hit.addRepeat(Repeat{.begin=1, .end=1, .times=4});
       m_workout->addInterval(std::move(hit));
@@ -186,23 +189,12 @@ public:
 
         topLayout->addWidget(zoneWidget);
       }
-      centerLayout->addWidget(topFrame);
-
+      centerLayout->addWidget(topFrame, 0);
+      
       // Workout graphics
-      m_scene = new QGraphicsScene(centerPanel);
-      m_scene->setSceneRect(0, 0, 1000, 300);
-
-      m_scene->addRect(0, 0, 60, 200, zone1Pen, QBrush(zone1));
-      m_scene->addRect(60, 0, 60, 250, zone2Pen, QBrush(zone2));
-
-      auto *view = new QGraphicsView(m_scene, centerPanel);
-      view->scale(1, -1);
-      view->setRenderHint(QPainter::Antialiasing);
-      view->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-      view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-      centerLayout->addWidget(view, 1);
-      view->show();
-
+      WorkoutView *workoutView = new WorkoutView(m_workout.get(), centerPanel);
+      centerLayout->addWidget(workoutView, 1);
+      
       // Add the entire center panel to the splitter
       m_splitter->addWidget(centerPanel);
   }
@@ -298,38 +290,6 @@ public slots:
 private:
 
 private:
-  QColor zone1 {Qt::gray};
-  QColor zone2 {Qt::blue};
-  QColor zone3 {Qt::darkBlue};
-  QColor zone4 {Qt::green};
-  QColor zone5 {Qt::yellow};
-  QColor zone6 {Qt::red};
-  QColor zone7 {Qt::darkMagenta};
-  const QList<QColor> zoneColors {zone1, zone2, zone3, zone4, zone5, zone6, zone7};
-  const QStringList zoneRanges = 
-  { QString("0\%-%1\%").arg(Workouts::pwZone.Z1.second),
-    QString("%1\%-%2\%").arg<quint8>(Workouts::pwZone.Z2.first).arg<quint8>(Workouts::pwZone.Z2.second),
-    QString("%1\%-%2\%").arg<quint8>(Workouts::pwZone.Z3.first).arg<quint8>(Workouts::pwZone.Z3.second),
-    QString("%1\%-%2\%").arg<quint8>(Workouts::pwZone.Z4.first).arg<quint8>(Workouts::pwZone.Z4.second),
-    QString("%1\%-%2\%").arg<quint8>(Workouts::pwZone.Z5.first).arg<quint8>(Workouts::pwZone.Z5.second),
-    QString("%1\%-%2\%").arg<quint8>(Workouts::pwZone.Z6.first).arg<quint8>(Workouts::pwZone.Z6.second),
-    QString(">%1\%").arg<quint8>(Workouts::pwZone.Z7.first)
-  };
-
-  QBrush zone1Brush {zone1};
-  QPen zone1Pen     {zone1};
-  QBrush zone2Brush {zone2};
-  QPen zone2Pen     {zone2};
-  QBrush zone3Brush {zone3};
-  QPen zone3Pen     {zone3};
-  QBrush zone4Brush {zone4};
-  QPen zone4Pen     {zone4};
-  QBrush zone5Brush {zone5};
-  QPen zone5Pen     {zone5};
-  QBrush zone6Brush {zone6};
-  QPen zone6Pen     {zone6};
-  QBrush zone7Brush {zone7};
-  QPen zone7Pen     {zone7};
 
   const QString frameStyleSheet = QStringLiteral(R"(
           #workoutPropertiesPanel {
