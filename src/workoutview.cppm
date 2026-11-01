@@ -2,8 +2,9 @@ module;
 #include <QObject>
 #include <QWidget>
 #include <QAbstractItemView>
-#include <QGraphicsScene>
-#include <QGraphicsView>
+#include <QPainter>
+#include <QPainterPath>
+#include <QMouseEvent>
 
 export module workoutview;
 import std;
@@ -13,9 +14,12 @@ import workoutlib;
 
 using namespace Colors;
 using namespace Workouts;
+
 export class WorkoutView : public QWidget 
 {
     Q_OBJECT
+    friend class WorkoutViewTests;
+
 public:
     explicit WorkoutView(Workout *workout, QWidget *parent) 
     : QWidget(parent), m_workout(workout) 
@@ -64,6 +68,9 @@ double getY (double watts) const
     return rect.bottom() - rect.height() * watts / m_maxPower;
 }
 
+signals:
+void intervalSelected(Interval *interval);
+
 protected:
 void paintEvent(QPaintEvent *) override
 {
@@ -103,25 +110,228 @@ void paintEvent(QPaintEvent *) override
     double xStart = 0;
     for (const auto &interval : *m_workout)
     {
+        // Get position of parent and subIntervals to draw repeats
+        // Position of the parent interval itself.
+        const double parentStart = xStart;
+
+        // end positions of each repeat block
+        std::vector<double> endPositions;
+        
+        std::ptrdiff_t block {0};
+        auto blocks {calculateBlockEnds(interval.getRepeats())};
+
         for (const auto &subInterval : interval)
         {
-            double minutes = subInterval.getDuration().count() / 60.0;
-            const double watt = *subInterval.getIntensity().getWatts();
-            quint16 pwZone = *subInterval.getIntensity().getPowerZone(Level::Low);
+            double minutes = intervalDuration(subInterval);
+
+            const double watt = intervalIntensity(subInterval);
+            const quint16 pwZone = *subInterval.getIntensity().getPowerZone(Level::Low);
             const double x0 = getX(xStart);
             const double x1 = getX(xStart + minutes);
             const double yTop = getY(watt);
-            painter.setPen(Qt::lightGray);
+            if (m_selected != nullptr && subInterval == *m_selected)
+            {
+                QPen pen(Qt::white);
+                pen.setWidth(3);
+                painter.setPen(pen);
+            }
+            else 
+            {
+                painter.setPen(Qt::lightGray);
+            }
             painter.setBrush(zoneColors.at(pwZone));
             painter.drawRect(QRectF(x0, yTop, x1 - x0, getY(0) - yTop));
+
+            xStart += minutes;
+            
+            // Check if an end of a repeat block has been hit
+            if (isEndOfBlock(blocks, ++block))
+            {
+                endPositions.emplace_back(xStart);
+            }
+        }
+        drawRepeats(painter, &interval, parentStart, endPositions, getY(m_maxPower-20));
+    }
+}
+
+void mousePressEvent(QMouseEvent *event) override
+{
+    auto *interval = intervalAt(event->position());
+    m_selected = (interval == m_selected) ? nullptr : interval;
+    emit intervalSelected(m_selected);
+    QWidget::mousePressEvent(event);
+    update();
+}
+
+private:
+
+static std::vector<std::ptrdiff_t>
+calculateBlockEnds(const Repeats &repeats)
+{
+    std::vector<std::ptrdiff_t> blocks{};
+    blocks.reserve(repeats.size());
+
+    std::ptrdiff_t previousTotalSequenceLength{0};
+
+    for (Repeat const &repeat : repeats)
+    {
+        const std::ptrdiff_t blockLength =
+            1 + repeat.end - repeat.begin;
+
+        previousTotalSequenceLength =
+            repeat.times * (previousTotalSequenceLength + blockLength);
+
+        blocks.emplace_back(previousTotalSequenceLength);
+    }
+
+    return blocks;
+}
+
+static bool isEndOfBlock(std::span<std::ptrdiff_t>blocks, std::ptrdiff_t currentBlock)
+{
+    for (const auto &block : blocks)
+    {
+        if (block == currentBlock)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+Interval *intervalAt(const QPointF &pos)
+{
+    if (!m_workout) return nullptr;
+    double xStart = 0;
+    for (auto &interval : *m_workout)
+    {
+        for (auto &subInterval : interval)
+        {
+            const double minutes = intervalDuration(subInterval);
+            const double x0 = getX(xStart);
+            const double x1 = getX(xStart + minutes);
+            const double y0 = getY(intervalIntensity(subInterval));
+            const double y1 = getY(0);
+
+            if ((pos.x() >= x0 && pos.x() < x1 ) && (pos.y() >= y0 && pos.y() <= y1))
+            {
+                return &subInterval;
+            }
             xStart += minutes;
         }
+    }
+    return nullptr;
+}
+
+double intervalDuration(const Interval &interval) const
+{
+    return interval.getDuration().count() / 60.0;
+}
+
+double intervalIntensity(const Interval &interval) const
+{
+    return *interval.getIntensity().getWatts();
+}
+
+void drawRepeatBracket(
+    QPainter &painter,
+    double start,
+    double end,
+    double y,
+    int times
+) const
+{
+    const double x0 = getX(start);
+    const double x1 = getX(end);
+
+    constexpr double radius = 6.0;
+    constexpr double tickHeight = 5.0;
+
+    QPainterPath path;
+
+    // Start at the bottom of the left bracket.
+    path.moveTo(x0, y + tickHeight);
+
+    // Rounded left corner.
+    path.quadTo(x0, y, x0 + radius, y);
+
+    // Horizontal top.
+    path.lineTo(x1 - radius, y);
+
+    // Rounded right corner.
+    path.quadTo(x1, y, x1, y + tickHeight);
+
+    painter.setPen(Qt::gray);
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPath(path);
+
+    // Add dashed lines
+    painter.setPen(QPen(Qt::gray, 1, Qt::DashLine));
+    painter.drawLine(x0, getY(0), x0, y + radius);
+    painter.drawLine(x1, getY(0), x1, y + radius);
+
+    // Repeat count above the bracket.
+    painter.drawText(
+        QRectF(x0, y - 20, x1 - x0, 16),
+        Qt::AlignCenter,
+        QString("x%1").arg(times)
+    );
+}
+
+void drawRepeats(
+    QPainter &painter,
+    const Interval *interval,
+    double parentStart,
+    std::span<double> endPositions,
+    double repeatY
+)
+{
+    const auto subIntervals = interval->getSubIntervals();
+    const auto repeats = interval->getRepeats();
+
+    for (
+        auto repeatEnd = endPositions.rbegin();
+        repeatEnd != endPositions.rend();
+        ++repeatEnd
+    )
+    {
+        const auto repeatIndex =
+            std::distance(repeatEnd, endPositions.rend()) - 1;
+        
+        if (repeatIndex + 1 < repeats.size() && repeats.size() > 0)
+        {
+            for (std::size_t index = 1; index < repeats.at(repeatIndex + 1).times; ++index)
+            {
+                const int previousTimes = repeats.at(repeatIndex + 1).times;
+                const int previousWidth = (*(repeatEnd - 1) - parentStart) / previousTimes;
+                const int width = *repeatEnd - parentStart;
+                const int start = parentStart + (index * (previousWidth));
+                const int end = start + width;
+                qDebug() << "Start: " << start << " End: " << end << " Repeat Index: " << repeatIndex;
+                drawRepeatBracket(
+                    painter,
+                    start,
+                    end,
+                    repeatY,
+                    repeats.at(repeatIndex).times
+                );
+            }
+        }
+        qDebug() << "Parentstart: " << parentStart << " End: " << *repeatEnd << " Repeat Index: " << repeatIndex;
+        drawRepeatBracket(
+            painter,
+            parentStart,
+            *repeatEnd,
+            repeatY,
+            repeats.at(repeatIndex).times
+        );
+        repeatY += 20.0;
     }
 }
 
 private:
     Workout *m_workout;
 
+    Interval *m_selected {nullptr};
     double m_maxPower {500.0};
     double m_powerStep {50.0};
     double m_maxDuration {90.0};
@@ -129,3 +339,12 @@ private:
     qint16 m_margin {50};
 };
 #include "workoutview.moc"
+
+export class WorkoutViewTests
+{
+public:
+  static std::vector<std::ptrdiff_t> testCalculateBlockEnds(const Workouts::Repeats &repeats)
+  {
+    return WorkoutView::calculateBlockEnds(repeats);
+  }
+};
