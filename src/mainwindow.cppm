@@ -14,6 +14,7 @@ module;
 #include <QFrame>
 #include <QToolBar>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QTreeView>
 #include <QStandardItemModel>
 #include <QListView>
@@ -199,32 +200,31 @@ public:
       m_splitter->addWidget(centerPanel);
   }
   
-  void createRightPanel()
+  QFrame *workoutPanel()
   {
-      // Right side: Workout Properties
-      auto *rightFrame = new QFrame();
-      rightFrame->setObjectName("workoutPropertiesPanel");
-      rightFrame->setFrameShape(QFrame::NoFrame);
-      rightFrame->setMinimumWidth(minimumFrameWidth);
-      auto *rightLayout = new QVBoxLayout(rightFrame);
-      rightLayout->setContentsMargins(layoutMargin);
-      rightLayout->setSpacing(layoutSpacing);
+      auto *workoutFrame = new QFrame();
+      workoutFrame->setObjectName("workoutPropertiesPanel");
+      workoutFrame->setFrameShape(QFrame::NoFrame);
+      workoutFrame->setMinimumWidth(minimumFrameWidth);
+      auto *workoutLayout = new QVBoxLayout(workoutFrame);
+      workoutLayout->setContentsMargins(layoutMargin);
+      workoutLayout->setSpacing(layoutSpacing);
 
       // Header
       auto *rightLabel = new QLabel(tr("Workout Properties"));
       rightLabel->setObjectName("panelTitle");
       rightLabel->setFont(titleFont);
 
-      rightLayout->addWidget(rightLabel);
+      workoutLayout->addWidget(rightLabel);
 
       // Horizontal separator
-      auto *separator = new QFrame(rightFrame);
+      auto *separator = new QFrame(workoutFrame);
       separator->setFrameShape(QFrame::HLine);
       separator->setFrameShadow(QFrame::Sunken);
-      rightLayout->addWidget(separator);
+      workoutLayout->addWidget(separator);
 
       // Workout details
-      auto *workoutDetails = new QGroupBox(tr("Workout Details"), rightFrame);
+      auto *workoutDetails = new QGroupBox(tr("Workout Details"), workoutFrame);
       auto *detailsLayout = new QVBoxLayout(workoutDetails);
 
       auto *nameLabel = new QLabel(tr("Workout name"));
@@ -252,10 +252,10 @@ public:
       detailsLayout->addSpacing(25);
       detailsLayout->setContentsMargins(12, 20, 20, 12);
 
-      rightLayout->addWidget(workoutDetails);
+      workoutLayout->addWidget(workoutDetails);
 
       // Workout statistics
-      auto *statistics = new QGroupBox(tr("Workout Statistics"), rightFrame);
+      auto *statistics = new QGroupBox(tr("Workout Statistics"), workoutFrame);
       auto *statisticsLayout = new QFormLayout(statistics);
       statisticsLayout->setContentsMargins(12, 20, 20, 12);
       statisticsLayout->setHorizontalSpacing(12);
@@ -273,14 +273,19 @@ public:
       statisticsLayout->addRow(tr("Average power"), averagePower);
       statisticsLayout->addRow(tr("Maximum power"), maximumPower);
 
-      rightLayout->addWidget(statistics);
+      workoutLayout->addWidget(statistics);
 
       // Keep sections at the top instead of stretching them vertically.
-      rightLayout->addStretch(1);
+      workoutLayout->addStretch(1);
+      workoutFrame->setStyleSheet(frameStyleSheet);
+      return workoutFrame;
+  }
 
-      // Add the panel to the splitter explicitly.
-      m_splitter->addWidget(rightFrame);
-      rightFrame->setStyleSheet(frameStyleSheet);
+  void createRightPanel()
+  {
+    auto *stackedWidget = new QStackedWidget(m_splitter);
+    stackedWidget->addWidget(workoutPanel());
+    
   }
 
 public slots:
