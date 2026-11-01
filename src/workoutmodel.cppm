@@ -144,7 +144,7 @@ private:
                     Qt::DecorationRole
                 );
                 setRowHeight(repeatItem);
-                parentItem->appendRow(repeatItem);
+                item->appendRow(repeatItem);
             }
         }
     }
