@@ -6,9 +6,11 @@ module;
 #include <QLayout>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QPushButton>
 #include <QLabel>
 #include <QLineEdit>
 #include <QSpinBox>
+#include <QComboBox>
 #include <QPlainTextEdit>
 #include <QFont>
 #include <QFrame>
@@ -387,13 +389,147 @@ QFrame *initialView()
       return workoutFrame;
   }
 
+  QFrame *intervalPanel()
+  {
+      auto *intervalFrame = new QFrame();
+      intervalFrame->setObjectName("intervalPropertiesPanel");
+      intervalFrame->setFrameShape(QFrame::NoFrame);
+      intervalFrame->setMinimumWidth(minimumFrameWidth);
+      auto *intervalLayout = new QVBoxLayout(intervalFrame);
+      intervalLayout->setContentsMargins(layoutMargin);
+      intervalLayout->setSpacing(layoutSpacing);
+
+      // Header
+      auto *rightLabel = new QLabel(tr("Interval Properties"));
+      rightLabel->setObjectName("panelTitle");
+      rightLabel->setFont(titleFont);
+
+      intervalLayout->addWidget(rightLabel);
+
+      // Horizontal separator
+      auto *separator = new QFrame(intervalFrame);
+      separator->setFrameShape(QFrame::HLine);
+      separator->setFrameShadow(QFrame::Sunken);
+      intervalLayout->addWidget(separator);
+
+      auto *unitGroup = new QGroupBox(tr("Units"), intervalFrame);
+      auto *unitLayout = new QFormLayout(unitGroup);
+      unitLayout->setContentsMargins(12, 20, 20, 12);
+      unitLayout->setVerticalSpacing(25);
+      auto *unitBox = new QComboBox(unitGroup);
+      unitBox->addItem(tr("Watts"), QVariant::fromValue(std::to_underlying(Workouts::IntensityUnit::Watts)));
+      unitBox->addItem(tr("\% FTP"), QVariant::fromValue(std::to_underlying(Workouts::IntensityUnit::PercentFTP)));
+      unitBox->addItem(tr("Power Zone"), QVariant::fromValue(std::to_underlying(Workouts::IntensityUnit::PowerZone)));
+      unitBox->addItem(tr("Heart Rate"), QVariant::fromValue(std::to_underlying(Workouts::IntensityUnit::HeartRateBPM)));
+      unitBox->addItem(tr("\% Max Heart Rate"), QVariant::fromValue(std::to_underlying(Workouts::IntensityUnit::PercentMaxHR)));
+      unitBox->addItem(tr("Heart Rate Zone"), QVariant::fromValue(std::to_underlying(Workouts::IntensityUnit::HeartRateZone)));
+      unitLayout->addRow(tr("Intensity"), unitBox);
+      auto *durationUnitBox = new QComboBox(unitGroup);
+      durationUnitBox->addItem(tr("Seconds"), 0);
+      durationUnitBox->addItem(tr("Minutes"), 1);
+      unitLayout->addRow(tr("Duration"), durationUnitBox);
+      intervalLayout->addWidget(unitGroup);
+
+      auto *intensityGroup = new QGroupBox(tr("Intensity"), intervalFrame);
+      auto *intensityLayout = new QFormLayout(intensityGroup);
+      intensityLayout->setContentsMargins(12, 20, 20, 12);
+      intensityLayout->setVerticalSpacing(25);
+      
+      auto *intensityValue = new QSpinBox(intensityGroup);
+      intensityValue->setRange(1, 2000);
+      intensityValue->setSuffix(" " + unitBox->currentText());
+      QObject::connect(unitBox, &QComboBox::currentTextChanged, [intensityValue, unitBox](const QString &text) {
+          intensityValue->setSuffix(" " + text);
+      });
+      intensityValue->setValue(100);
+      intensityLayout->addRow(tr("Intensity"), intensityValue);
+      intervalLayout->addWidget(intensityGroup);
+
+      auto *durationGroup = new QGroupBox(tr("Duration"), intervalFrame);
+      auto *durationLayout = new QFormLayout(durationGroup);
+      durationLayout->setContentsMargins(12, 20, 20, 12);
+      durationLayout->setVerticalSpacing(25);
+
+      auto *durationValue = new QSpinBox(durationGroup);
+      durationValue->setRange(1, 3600);
+      durationValue->setSuffix(QStringLiteral(" sec"));
+      QObject::connect(durationUnitBox, &QComboBox::currentIndexChanged, [durationValue](int index) {
+          if (index == 0) { // Seconds
+              durationValue->setRange(1, 3600);
+              durationValue->setSuffix(QStringLiteral(" sec"));
+          } else { // Minutes
+              durationValue->setRange(1, 60);
+              durationValue->setSuffix(QStringLiteral(" min"));
+          }
+      });
+      durationValue->setValue(60);
+      durationLayout->addRow(tr("Duration"), durationValue);
+      intervalLayout->addWidget(durationGroup);
+
+      auto *subIntervalGroup = new QGroupBox(tr("Sub-intervals"), intervalFrame);
+      auto *subIntervalLayout = new QGridLayout(subIntervalGroup);
+
+      auto *subIntervalIntensity = new QSpinBox(subIntervalGroup);
+      subIntervalIntensity->setRange(1, 2000);
+      subIntervalIntensity->setSuffix(" " + unitBox->currentText());
+      QObject::connect(unitBox, &QComboBox::currentTextChanged, [subIntervalIntensity, unitBox](const QString &text) {
+          subIntervalIntensity->setSuffix(" "+ text);
+      });
+      subIntervalLayout->addWidget(new QLabel(tr("Intensity")), 0, 0);
+      subIntervalLayout->addWidget(subIntervalIntensity, 0, 1);
+
+      auto *subIntervalDuration = new QSpinBox(subIntervalGroup);
+      subIntervalDuration->setRange(1, 3600);
+      subIntervalDuration->setSuffix(QStringLiteral(" sec"));
+      subIntervalLayout->addWidget(new QLabel(tr("Duration")), 1, 0);
+      subIntervalLayout->addWidget(subIntervalDuration, 1, 1);
+
+      auto *addSubIntervalButton = new QPushButton(tr("&Add"), subIntervalGroup);
+      subIntervalLayout->addWidget(addSubIntervalButton, 2, 0);
+      auto *removeSubIntervalButton = new QPushButton(tr("&Remove"), subIntervalGroup);
+      removeSubIntervalButton->setEnabled(false);
+      subIntervalLayout->addWidget(removeSubIntervalButton, 2, 1);
+      auto *subIntervalList = new QListView(subIntervalGroup);
+      subIntervalList->setModel(new QStandardItemModel(subIntervalList));
+      subIntervalLayout->addWidget(subIntervalList, 3, 0, 1, 2);
+      intervalLayout->addWidget(subIntervalGroup);
+
+      auto *repeatGroup = new QGroupBox(tr("Repeats"), intervalFrame);
+      auto *repeatLayout = new QGridLayout(repeatGroup);
+
+      auto *repeatDetailLayout = new QFormLayout();
+      repeatDetailLayout->setContentsMargins(6, 6, 6, 6);
+      repeatDetailLayout->setVerticalSpacing(10);
+      auto *repeatBegin = new QComboBox(repeatGroup);
+      auto *repeatEnd = new QComboBox(repeatGroup);
+      auto *repeatTimes = new QSpinBox(repeatGroup);
+      repeatTimes->setRange(1, 100);
+      repeatDetailLayout->addRow(tr("Begin"), repeatBegin);
+      repeatDetailLayout->addRow(tr("End"), repeatEnd);
+      repeatDetailLayout->addRow(tr("Times"), repeatTimes);
+      repeatLayout->addLayout(repeatDetailLayout, 0, 0, 1, 0);
+      auto *addRepeatButton = new QPushButton(tr("&Add"), repeatGroup);
+      repeatLayout->addWidget(addRepeatButton, 1, 0);
+      auto *removeRepeatButton = new QPushButton(tr("&Remove"), repeatGroup);
+      removeRepeatButton->setEnabled(false);
+      repeatLayout->addWidget(removeRepeatButton, 1, 1);
+      auto *repeatList = new QListView(repeatGroup);
+      repeatList->setModel(new QStandardItemModel(repeatList));
+      repeatLayout->addWidget(repeatList, 2, 0, 1, 2);
+      intervalLayout->addWidget(repeatGroup);
+
+      // Keep sections at the top instead of stretching them vertically.
+      intervalLayout->addStretch(1);
+      intervalFrame->setStyleSheet(frameStyleSheet);
+      return intervalFrame;
+  }
   void createRightPanel()
   {
     auto *stackedWidget = new QStackedWidget(m_splitter);
     stackedWidget->addWidget(initialView());
     stackedWidget->addWidget(workoutPanel());
-    
-    
+    stackedWidget->addWidget(intervalPanel());
+    stackedWidget->setCurrentIndex(2); 
   }
 
 public slots:
