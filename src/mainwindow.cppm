@@ -200,6 +200,112 @@ public:
       m_splitter->addWidget(centerPanel);
   }
   
+
+QFrame *initialView()
+{
+    auto *initialFrame = new QFrame();
+    initialFrame->setFrameShape(QFrame::NoFrame);
+
+    auto *initialLayout = new QVBoxLayout(initialFrame);
+    initialLayout->setContentsMargins(layoutMargin);
+    initialLayout->setSpacing(layoutSpacing);
+
+    // Header
+    auto *initialLabel = new QLabel(tr("Workout Editor"));
+    initialLabel->setObjectName("panelTitle");
+    initialLabel->setFont(titleFont);
+
+    initialLayout->addWidget(initialLabel);
+
+    // Separator
+    auto *separator = new QFrame();
+    separator->setFrameShape(QFrame::HLine);
+    separator->setFrameShadow(QFrame::Sunken);
+
+    initialLayout->addWidget(separator);
+
+    // Welcome card
+    auto *welcomeCard = new QFrame();
+    welcomeCard->setObjectName("welcomeCard");
+    welcomeCard->setFrameShape(QFrame::StyledPanel);
+    welcomeCard->setStyleSheet(
+        "QFrame#welcomeCard {"
+        "    background-color: palette(base);"
+        "    border: 1px solid palette(mid);"
+        "    border-radius: 5px;"
+        "}"
+    );
+    auto *welcomeLayout = new QVBoxLayout(welcomeCard);
+    welcomeLayout->setContentsMargins(14, 14, 14, 14);
+    welcomeLayout->setSpacing(10);
+
+    // Card heading
+    auto *welcomeTitle = new QLabel(
+        tr("Create a 4 x 12 30/30 workout"));
+
+    QFont headingFont = welcomeTitle->font();
+    headingFont.setWeight(QFont::DemiBold);
+    headingFont.setPointSize(headingFont.pointSize() + 1);
+    welcomeTitle->setFont(headingFont);
+
+    welcomeLayout->addWidget(welcomeTitle);
+
+    // Introduction
+    auto *introLabel = new QLabel(
+        tr("Follow these steps to build your first workout:"));
+
+    introLabel->setWordWrap(true);
+    introLabel->setStyleSheet("color: gray;");
+
+    welcomeLayout->addWidget(introLabel);
+
+    // Instructions
+    auto *instructions = new QLabel(
+        tr(
+            "<ol>"
+            "<li><span style=\"font-weight: 600\">Add a warmup interval</span><br></li>"
+
+            "<li><span style=\"font-weight: 600\">Add a HIT interval</span><br>"
+            "Set the duration to 30 seconds and "
+            "intensity to 105-120\% FTP.<br></li>"
+
+            "<li><span style=\"font-weight: 600\">Add a recovery interval</span><br>"
+            "Set the duration to 30 seconds and "
+            "make it a sub-interval of the HIT interval.<br></li>"
+
+            "<li><span style=\"font-weight: 600\">Add a Repeat</span><br>"
+            "Select both the HIT and recovery intervals "
+            "and set the repeat count to 12.<br></li>"
+
+            "<li><span style=\"font-weight: 600\">Add a recovery interval</span><br>"
+            "Set the recovery duration to 5 minutes.<br></li>"
+
+            "<li><span style=\"font-weight: 600\">Add another Repeat</span><br>"
+            "just including the 5-minute recovery interval.<br>"
+            "Set the repeat count to 4<br></li>"
+            
+            "<li><span style=\"font-weight: 600\">Save the file</span><br>"
+            "Set filetype to Erg, Mrc, plan or fit.<br>"
+            "You can also open it later.</li>"
+            "</ol>"
+        ));
+
+    instructions->setWordWrap(true);
+    instructions->setTextFormat(Qt::RichText);
+    instructions->setTextInteractionFlags(
+        Qt::TextSelectableByMouse);
+
+    welcomeLayout->addWidget(instructions);
+
+    // Add card to main layout
+    initialLayout->addWidget(welcomeCard);
+
+    // Keep the welcome content at the top
+    initialLayout->addStretch();
+
+    return initialFrame;
+}
+
   QFrame *workoutPanel()
   {
       auto *workoutFrame = new QFrame();
@@ -284,7 +390,9 @@ public:
   void createRightPanel()
   {
     auto *stackedWidget = new QStackedWidget(m_splitter);
+    stackedWidget->addWidget(initialView());
     stackedWidget->addWidget(workoutPanel());
+    
     
   }
 
