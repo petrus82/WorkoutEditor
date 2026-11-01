@@ -51,9 +51,9 @@ void setDurationStep(double minutes)
 
 QRectF plotArea() const
 {
-    return QRectF(m_margin, 5,
+    return QRectF(m_margin, m_topAreaHeight,
                   width()  - m_margin - 10,
-                  height() - m_margin - 5);
+                  height() - m_margin - m_topAreaHeight);
 }
 
 double getX (double minutes) const
@@ -78,10 +78,10 @@ void paintEvent(QPaintEvent *) override
     const QRectF rect = plotArea();
 
     // background
-    painter.fillRect(QRectF(this->rect()), palette().base());
+    painter.fillRect(QRectF(this->rect()), Qt::white);
 
     // frame of the plot area
-    painter.setPen(QPen(palette().mid().color(), 1));
+    painter.setPen(QPen(Qt::lightGray, 1));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(rect);
 
@@ -105,6 +105,17 @@ void paintEvent(QPaintEvent *) override
                    Qt::AlignHCenter | Qt::AlignTop,
                    QString::number(int(minute)));
     }
+    
+    // Add unit labels
+    painter.setFont(m_titleFont);
+    
+    painter.drawText(QRectF(10, m_margin, m_margin - 6, 16),
+               Qt::AlignRight | Qt::AlignVCenter,
+               QString("Watts"));
+    painter.drawText(QRectF(rect.left() + rect.width() / 2 - 50, rect.bottom() + 20, 75, m_margin - 20),
+               Qt::AlignHCenter | Qt::AlignTop,
+               QString("Minutes"));
+    painter.setFont(m_standardFont);
 
     // ---- intervals as filled boxes ----
     double xStart = 0;
@@ -150,7 +161,7 @@ void paintEvent(QPaintEvent *) override
                 endPositions.emplace_back(xStart);
             }
         }
-        drawRepeats(painter, &interval, parentStart, endPositions, getY(m_maxPower-20));
+        drawRepeats(painter, &interval, parentStart, endPositions, m_margin);
     }
 }
 
@@ -242,6 +253,7 @@ void drawRepeatBracket(
 {
     const double x0 = getX(start);
     const double x1 = getX(end);
+    const double center = (x0 + x1) / 2.0;
 
     constexpr double radius = 6.0;
     constexpr double tickHeight = 5.0;
@@ -254,7 +266,15 @@ void drawRepeatBracket(
     // Rounded left corner.
     path.quadTo(x0, y, x0 + radius, y);
 
-    // Horizontal top.
+    // Horizontal first top.
+    path.lineTo(center - radius, y);
+
+    // first corner up
+    path.quadTo(center, y, center, y - radius);
+    // corner down
+    path.quadTo(center, y, center + radius, y);
+
+    // Horizontal second top.
     path.lineTo(x1 - radius, y);
 
     // Rounded right corner.
@@ -306,7 +326,6 @@ void drawRepeats(
                 const int width = *repeatEnd - parentStart;
                 const int start = parentStart + (index * (previousWidth));
                 const int end = start + width;
-                qDebug() << "Start: " << start << " End: " << end << " Repeat Index: " << repeatIndex;
                 drawRepeatBracket(
                     painter,
                     start,
@@ -316,7 +335,6 @@ void drawRepeats(
                 );
             }
         }
-        qDebug() << "Parentstart: " << parentStart << " End: " << *repeatEnd << " Repeat Index: " << repeatIndex;
         drawRepeatBracket(
             painter,
             parentStart,
@@ -324,7 +342,7 @@ void drawRepeats(
             repeatY,
             repeats.at(repeatIndex).times
         );
-        repeatY += 20.0;
+        repeatY += 25.0;
     }
 }
 
@@ -337,6 +355,9 @@ private:
     double m_maxDuration {90.0};
     double m_durationStep {10.0};
     qint16 m_margin {50};
+    qint16 m_topAreaHeight {100};
+    const QFont m_titleFont {"Adwaita Sans", 12};
+    const QFont m_standardFont {"Adwaita Sans", 9};
 };
 #include "workoutview.moc"
 
