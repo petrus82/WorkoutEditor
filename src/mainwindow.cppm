@@ -42,7 +42,6 @@ using namespace Colors;
 
 export class MainWindowUI : public QMainWindow
 {
-  Q_OBJECT
 
 public:
   explicit MainWindowUI () : 
@@ -536,10 +535,6 @@ QFrame *initialView()
     stackedWidget->setCurrentIndex(2); 
   }
 
-public slots:
-  void menuClicked (QAction *action) {}
-  void toolbarClicked (QAction *action) {}
-
 private:
   void openFile()
   {
@@ -628,5 +623,3 @@ private:
   QGraphicsScene *m_scene;
   Workout m_workout;
 };
-
-#include "mainwindow.moc"

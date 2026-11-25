@@ -8,6 +8,7 @@ module;
 
 export module workoutview;
 import std;
+import signal;
 import workoutcommon;
 import workoutmodel;
 import workoutlib;
@@ -17,7 +18,6 @@ using namespace Workouts;
 
 export class WorkoutView : public QWidget 
 {
-    Q_OBJECT
     friend class WorkoutViewTests;
 
 public:
@@ -74,8 +74,7 @@ void reload(const Workout *workout)
     QWidget::update();
 }
 
-signals:
-void intervalSelected(const Interval *interval);
+    Signal<const Interval *> intervalSelected;
 
 protected:
 void paintEvent(QPaintEvent *) override
@@ -175,7 +174,7 @@ void mousePressEvent(QMouseEvent *event) override
 {
     auto *interval = intervalAt(event->position());
     m_selected = (interval == m_selected) ? nullptr : interval;
-    emit intervalSelected(m_selected);
+    intervalSelected.emitSignal(m_selected);
     QWidget::mousePressEvent(event);
     update();
 }
@@ -365,7 +364,6 @@ private:
     const QFont m_titleFont {"Adwaita Sans", 12};
     const QFont m_standardFont {"Adwaita Sans", 9};
 };
-#include "workoutview.moc"
 
 export class WorkoutViewTests
 {

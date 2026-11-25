@@ -12,6 +12,7 @@ module;
 
 export module workoutmodel;
 import std;
+import signal;
 import workoutlib;
 import workoutcommon;
 
@@ -19,7 +20,6 @@ using namespace Workouts;
 
 export class WorkoutModel : public QStandardItemModel
 { 
-    Q_OBJECT
 
 public:
     explicit WorkoutModel(const Workout *workout, QList<QColor>zoneColors, QObject *parent = nullptr)
@@ -50,10 +50,8 @@ public:
         onDataChanged();
     }
 
-signals:
-    void typeChanged(NodeType type);
+    Signal<NodeType> typeChanged;
 
-public slots:
     void onDataChanged()
     {
         clear();
@@ -189,5 +187,3 @@ private:
     QList<QColor> m_zoneColors;
 };
 Q_DECLARE_METATYPE(std::vector<std::size_t>)
-
-#include "workoutmodel.moc"

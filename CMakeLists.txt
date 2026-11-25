@@ -21,7 +21,7 @@ set(TESTING ON)
 message("Testing: ${TESTING}")
 
 # Qt stuff
-set(CMAKE_AUTOMOC ON)
+set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 

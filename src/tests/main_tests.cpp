@@ -1,9 +1,40 @@
 #include <gtest/gtest.h>
 
 import std;
+import signal;
 import workoutview;
 import workoutlib;
 import interval;
+
+namespace
+{
+struct SignalTestReceiver
+{
+    int calls {0};
+    int lastValue {0};
+    void handleNoArgs() {++calls;}
+    void handleValue(int value) {++calls; lastValue = value;}
+};
+}
+
+TEST(SignalTests, EmitNoArguments)
+{
+    Signal<> signal;
+    SignalTestReceiver receiver;
+    signal.connect(&receiver, &SignalTestReceiver::handleNoArgs);
+    signal.emitSignal();
+    EXPECT_EQ(receiver.calls, 1);
+}
+
+TEST(SignalTests, EmitIntArgument)
+{
+    Signal<int> signal;
+    SignalTestReceiver receiver;
+    signal.connect(&receiver, &SignalTestReceiver::handleValue);
+    signal.emitSignal(42);
+    EXPECT_EQ(receiver.calls, 1);
+    EXPECT_EQ(receiver.lastValue, 42);
+}
 
 
 
