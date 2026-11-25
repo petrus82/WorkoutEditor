@@ -97,15 +97,15 @@ install(TARGETS ${LIBRARY_NAME}
 )
 
 # Generate config.cppm
-file(GENERATE
-    OUTPUT "config.cppm"
-    CONTENT 
-        "
-        export module config;
-        import std;
-        export constexpr const bool TESTING = $<IF:$<STREQUAL:${TESTING},ON>,true,false>;
-        "
-)
+# file(GENERATE
+#     OUTPUT "editorconfig.cppm"
+#     CONTENT 
+#         "
+#         export module config;
+#         import std;
+#         export constexpr const bool TESTING = $<IF:$<STREQUAL:${TESTING},ON>,true,false>;
+#         "
+# )
 
 # Testing
 if(TESTING)
