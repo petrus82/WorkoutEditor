@@ -86,7 +86,9 @@ public:
     QAction* openAction = new QAction(QIcon(QIcon::fromTheme(QIcon::ThemeIcon::DocumentOpen)), "&Open...", m_menu);
     QObject::connect(openAction, &QAction::triggered, this, &MainWindowUI::openFile);
     QAction* saveAction = new QAction(QIcon(QIcon::fromTheme(QIcon::ThemeIcon::DocumentSave)), "&Save", m_menu);
+    QObject::connect(saveAction, &QAction::triggered, this, &MainWindowUI::saveFile);
     QAction* saveAsAction = new QAction(QIcon(QIcon::fromTheme(QIcon::ThemeIcon::DocumentSaveAs)), "Save &as...", m_menu);
+    QObject::connect(saveAsAction, &QAction::triggered, this, &MainWindowUI::saveFileAs);
     QAction* quitAction = new QAction(QIcon(QIcon::fromTheme(QIcon::ThemeIcon::ApplicationExit)), "&Quit", m_menu);
     
     m_fileMenu->addAction(newAction);
@@ -556,6 +558,7 @@ private:
             m_workout = std::make_unique<Workouts::Workout>(std::move(retVal.value()));
             m_workoutTreeModel->reload(m_workout.get());
             m_workoutView->reload(m_workout.get());
+            m_fileName = fileNameString;
         }
         else 
         {
@@ -565,6 +568,59 @@ private:
                 QString(QObject::tr("Cannot open file. ")).arg(QString::fromStdString(retVal.error()))
             );
         }
+    }
+  }
+
+  void saveFile()
+  {
+    if (m_fileName.isEmpty())
+    {
+      saveFileAs();
+      return;
+    }
+
+    std::filesystem::path file(m_fileName.toStdString());
+    if (auto retVal{m_workout->saveFile(file)}; !retVal)
+    {
+      QMessageBox::critical(
+          this,
+          QObject::tr("Error saving file"),
+          QString(QObject::tr("Cannot save file. ")).arg(QString::fromStdString(retVal.error()))
+      );
+    }
+  }
+
+  void saveFileAs()
+  {
+    auto defaultDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+
+    QFileDialog dialog(this, QObject::tr("Save workout as"));
+    dialog.setFileMode(QFileDialog::AnyFile);
+    dialog.setAcceptMode(QFileDialog::AcceptMode::AcceptSave);
+    dialog.setNameFilter(tr("Workout files (*.fit *.plan *.erg *.mrc)"));
+    dialog.setDirectory(defaultDir);
+    if (!m_fileName.isEmpty())
+    {
+      dialog.selectFile(m_fileName);
+    }
+
+    if (dialog.exec() == QDialog::Accepted)
+    {
+      const auto &fileNameString = dialog.selectedFiles().value(0);
+      std::filesystem::path file(fileNameString.toStdString());
+
+      if (auto retVal{m_workout->saveFile(file)}; retVal)
+      {
+        m_fileName = fileNameString;
+      }
+      else
+      {
+        QMessageBox::critical(
+            this,
+            QObject::tr("Error saving file"),
+            QString(QObject::tr("Cannot save file. ")).arg(QString::fromStdString(retVal.error()))
+        );
+      }
     }
   }
 
@@ -622,4 +678,5 @@ private:
   QTreeView *m_treeView;
   QGraphicsScene *m_scene;
   Workout m_workout;
+  QString m_fileName;
 };
