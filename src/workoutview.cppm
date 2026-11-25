@@ -21,7 +21,7 @@ export class WorkoutView : public QWidget
     friend class WorkoutViewTests;
 
 public:
-    explicit WorkoutView(Workout *workout, QWidget *parent) 
+    explicit WorkoutView(const Workout *workout, QWidget *parent) 
     : QWidget(parent), m_workout(workout) 
     {}
 
@@ -68,8 +68,14 @@ double getY (double watts) const
     return rect.bottom() - rect.height() * watts / m_maxPower;
 }
 
+void reload(const Workout *workout)
+{
+    m_workout = workout;
+    QWidget::update();
+}
+
 signals:
-void intervalSelected(Interval *interval);
+void intervalSelected(const Interval *interval);
 
 protected:
 void paintEvent(QPaintEvent *) override
@@ -209,13 +215,13 @@ static bool isEndOfBlock(std::span<std::ptrdiff_t>blocks, std::ptrdiff_t current
     }
     return false;
 }
-Interval *intervalAt(const QPointF &pos)
+const Interval *intervalAt(const QPointF &pos) const
 {
     if (!m_workout) return nullptr;
     double xStart = 0;
-    for (auto &interval : *m_workout)
+    for (const auto &interval : *m_workout)
     {
-        for (auto &subInterval : interval)
+        for (const auto &subInterval : interval)
         {
             const double minutes = intervalDuration(subInterval);
             const double x0 = getX(xStart);
@@ -303,7 +309,7 @@ void drawRepeats(
     double parentStart,
     std::span<double> endPositions,
     double repeatY
-)
+) const
 {
     const auto subIntervals = interval->getSubIntervals();
     const auto repeats = interval->getRepeats();
@@ -347,9 +353,9 @@ void drawRepeats(
 }
 
 private:
-    Workout *m_workout;
+    const Workout *m_workout;
 
-    Interval *m_selected {nullptr};
+    const Interval *m_selected {nullptr};
     double m_maxPower {500.0};
     double m_powerStep {50.0};
     double m_maxDuration {90.0};

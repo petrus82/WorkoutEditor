@@ -3,6 +3,9 @@ module;
 #include <QObject>
 #include <QMainWindow>
 #include <QMenuBar>
+#include <QMessageBox>
+#include <QFileDialog>
+#include <QStandardPaths>
 #include <QLayout>
 #include <QFormLayout>
 #include <QGroupBox>
@@ -48,11 +51,11 @@ public:
     m_workout (std::make_unique<Workouts::Workout>("My workout", "My workout notes."))
     {
       using namespace Workouts;
-      m_workout->addInterval(Interval{Intensity{IntensityPair{160, 210}, IntensityUnit::Watts, 320}, std::chrono::seconds(600)});
+      m_workout->addInterval(Interval{Intensity{IntensityPair{160, 210}, IntensityUnit::Watts}, std::chrono::seconds(600)});
       m_workout->setFtp(320);
-      Interval hit{Intensity{IntensityPair{105, 120}, IntensityUnit::PercentFTP, 320}, std::chrono::seconds(30)};
-      hit.addSubInterval(Interval{Intensity{IntensityPair{55,60}, IntensityUnit::PercentFTP, 320}, std::chrono::seconds(30)});
-      hit.addSubInterval(Interval{Intensity{IntensityPair{50,54}, IntensityUnit::PercentFTP, 320}, std::chrono::minutes(5)});
+      Interval hit{Intensity{IntensityPair{105, 120}, IntensityUnit::PercentFTP}, std::chrono::seconds(30)};
+      hit.addSubInterval(Interval{Intensity{IntensityPair{55,60}, IntensityUnit::PercentFTP}, std::chrono::seconds(30)});
+      hit.addSubInterval(Interval{Intensity{IntensityPair{50,54}, IntensityUnit::PercentFTP}, std::chrono::minutes(5)});
       hit.addRepeat(Repeat{.begin=-1, .end=0, .times=12});
       hit.addRepeat(Repeat{.begin=1, .end=1, .times=4});
       m_workout->addInterval(std::move(hit));
@@ -82,6 +85,7 @@ public:
     
     QAction* newAction = new QAction(QIcon(QIcon::fromTheme(QIcon::ThemeIcon::DocumentNew)), "&New", m_menu);
     QAction* openAction = new QAction(QIcon(QIcon::fromTheme(QIcon::ThemeIcon::DocumentOpen)), "&Open...", m_menu);
+    QObject::connect(openAction, &QAction::triggered, this, &MainWindowUI::openFile);
     QAction* saveAction = new QAction(QIcon(QIcon::fromTheme(QIcon::ThemeIcon::DocumentSave)), "&Save", m_menu);
     QAction* saveAsAction = new QAction(QIcon(QIcon::fromTheme(QIcon::ThemeIcon::DocumentSaveAs)), "Save &as...", m_menu);
     QAction* quitAction = new QAction(QIcon(QIcon::fromTheme(QIcon::ThemeIcon::ApplicationExit)), "&Quit", m_menu);
@@ -195,8 +199,8 @@ public:
       centerLayout->addWidget(topFrame, 0);
       
       // Workout graphics
-      WorkoutView *workoutView = new WorkoutView(m_workout.get(), centerPanel);
-      centerLayout->addWidget(workoutView, 1);
+      m_workoutView = new WorkoutView(m_workout.get(), centerPanel);
+      centerLayout->addWidget(m_workoutView, 1);
       
       // Add the entire center panel to the splitter
       m_splitter->addWidget(centerPanel);
@@ -537,6 +541,37 @@ public slots:
   void toolbarClicked (QAction *action) {}
 
 private:
+  void openFile()
+  {
+    auto defaultDir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    
+    QFileDialog dialog(this);
+    dialog.setFileMode(QFileDialog::ExistingFile);
+    dialog.setNameFilter(tr("Workout files (*.fit *.plan *.erg *.mrc)"));
+    dialog.setFilter(QDir::Files | QDir::Dirs | QDir::Drives | QDir::NoDot | QDir::NoDotAndDotDot);
+    dialog.setDirectory(defaultDir);
+    
+    if (dialog.exec() == QDialog::Accepted) {
+
+        const auto &fileNameString = dialog.selectedFiles().value(0);
+        std::filesystem::path file(fileNameString.toStdString());
+
+        if (auto retVal{Workouts::openFile(file)}; retVal)
+        {
+            m_workout = std::make_unique<Workouts::Workout>(std::move(retVal.value()));
+            m_workoutTreeModel->reload(m_workout.get());
+            m_workoutView->reload(m_workout.get());
+        }
+        else 
+        {
+            QMessageBox::critical(
+                this, 
+                QObject::tr("Error opening file"), 
+                QString(QObject::tr("Cannot open file. ")).arg(QString::fromStdString(retVal.error()))
+            );
+        }
+    }
+  }
 
 private:
 
@@ -588,6 +623,7 @@ private:
   QMenu* m_fileMenu;
   QSplitter *m_splitter;
   WorkoutModel *m_workoutTreeModel;
+  WorkoutView *m_workoutView;
   QTreeView *m_treeView;
   QGraphicsScene *m_scene;
   Workout m_workout;

@@ -22,14 +22,14 @@ export class WorkoutModel : public QStandardItemModel
     Q_OBJECT
 
 public:
-    explicit WorkoutModel(Workout *workout, QList<QColor>zoneColors, QObject *parent = nullptr)
+    explicit WorkoutModel(const Workout *workout, QList<QColor>zoneColors, QObject *parent = nullptr)
     : m_workout(workout), m_zoneColors(zoneColors)
     {
         buildTree();
         QObject::connect(this, &WorkoutModel::dataChanged, this, &WorkoutModel::onDataChanged);
     }
 
-    Interval *getInterval(const QStandardItem *item)
+    const Interval *getInterval(const QStandardItem *item) const
     {
         if (!item) {return nullptr;}
 
@@ -39,11 +39,17 @@ public:
         const auto path = value.value<std::vector<std::size_t>>();
         return resolveInterval(path);
     }
-    Interval *getInterval(const QModelIndex &index)
+    const Interval *getInterval(const QModelIndex &index) const
     {
         return getInterval(itemFromIndex(index));
     }
     
+    void reload(const Workout *workout)
+    {
+        m_workout = workout;
+        onDataChanged();
+    }
+
 signals:
     void typeChanged(NodeType type);
 
@@ -92,10 +98,11 @@ private:
         };
 
         // Get Interval color
-        Interval *interval = resolveInterval(path);
+        const Interval *interval = resolveInterval(path);
         if (!interval) {return; }
 
         qint8 powerZone {1};
+
         if (auto retVal{interval->getIntensity().getPowerZone()}; retVal)
         {
             powerZone = retVal.value();
@@ -149,7 +156,7 @@ private:
         }
     }
 
-    Interval *resolveInterval(const std::vector<std::size_t> &path)
+    const Interval *resolveInterval(const std::vector<std::size_t> &path) const
     {
         if (!m_workout || path.empty()) {return nullptr;}
         if (path[0] >= m_workout->getIntervals().size()) {return nullptr;}
@@ -157,11 +164,11 @@ private:
         auto intervalIt {m_workout->begin()};
         std::advance(intervalIt, static_cast<std::ptrdiff_t>(path[0]));
         if (intervalIt != m_workout->end()) {
-            Interval *interval = &(*intervalIt);
+            const Interval *interval = std::addressof(*intervalIt);
 
             for (std::size_t depth = 1; depth < path.size(); ++depth)
             {
-                auto &subIntervals = interval->getSubIntervals();
+                const auto &subIntervals = interval->getSubIntervals();
                 if (path.at(depth) >= subIntervals.size()) {return nullptr;}
                 interval = &subIntervals.at(path.at(depth));
             }
@@ -178,7 +185,7 @@ private:
     };
 
     // Non owning
-    Workout *m_workout;
+    const Workout *m_workout;
     QList<QColor> m_zoneColors;
 };
 Q_DECLARE_METATYPE(std::vector<std::size_t>)
