@@ -58,7 +58,7 @@ if (LTO_SUPPORTED AND CMAKE_BUILD_TYPE MATCHES Release)
 endif()
 
 qt_add_executable(${PROJECT_NAME}
-    ${MODULE_FILES}
+    ${SOURCE_FILES}
 )
 
 target_sources(${PROJECT_NAME}
