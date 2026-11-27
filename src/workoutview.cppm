@@ -1,13 +1,6 @@
-module;
-#include <QObject>
-#include <QWidget>
-#include <QAbstractItemView>
-#include <QPainter>
-#include <QPainterPath>
-#include <QMouseEvent>
-
 export module workoutview;
 import std;
+import Qt;
 import signal;
 import workoutcommon;
 import workoutmodel;

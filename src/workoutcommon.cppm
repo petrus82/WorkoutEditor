@@ -1,10 +1,5 @@
-module;
-#include <QColor>
-#include <QList>
-#include <QBrush>
-#include <QPen>
-
 export module workoutcommon;
+import Qt;
 import workoutlib;
 
 export enum class NodeType 

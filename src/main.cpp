@@ -1,8 +1,5 @@
-#include <QApplication>
-#include <QLoggingCategory>
-#include <QStringLiteral>
-
 import std;
+import Qt;
 import mainwindow;
 
 int

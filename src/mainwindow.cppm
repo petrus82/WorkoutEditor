@@ -1,35 +1,6 @@
-module;
-
-#include <QObject>
-#include <QMainWindow>
-#include <QMenuBar>
-#include <QMessageBox>
-#include <QFileDialog>
-#include <QStandardPaths>
-#include <QLayout>
-#include <QFormLayout>
-#include <QGroupBox>
-#include <QPushButton>
-#include <QLabel>
-#include <QLineEdit>
-#include <QSpinBox>
-#include <QComboBox>
-#include <QPlainTextEdit>
-#include <QFont>
-#include <QFrame>
-#include <QToolBar>
-#include <QSplitter>
-#include <QStackedWidget>
-#include <QTreeView>
-#include <QStandardItemModel>
-#include <QListView>
-#include <QWidget>
-#include <QColor>
-#include <QGraphicsScene>
-#include <QGraphicsView>
-
 export module mainwindow;
 import std;
+import Qt;
 import workoutlib;
 import workoutmodel;
 import workoutcommon;

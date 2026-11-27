@@ -1,17 +1,6 @@
-module;
-#include <QAbstractItemModel>
-#include <QStandardItemModel>
-#include <QStandardItem>
-#include <QVariant>
-#include <QtTypes>
-#include <QString>
-#include <QColor>
-#include <QSize>
-#include <QIcon>
-#include <QList>
-
 export module workoutmodel;
 import std;
+import Qt;
 import signal;
 import workoutlib;
 import workoutcommon;
@@ -186,4 +175,3 @@ private:
     const Workout *m_workout;
     QList<QColor> m_zoneColors;
 };
-Q_DECLARE_METATYPE(std::vector<std::size_t>)
