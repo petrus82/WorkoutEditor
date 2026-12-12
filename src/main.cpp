@@ -2,14 +2,13 @@ import std;
 import Qt;
 import mainwindow;
 
-int
-main (int argc, char **argv)
+int main (int argc, char **argv)
 {
   QLoggingCategory::setFilterRules (
       QStringLiteral ("qt.gui.icc.warning=false"));
   QApplication appInstance (argc, argv);
 
   MainWindowUI mainWindow;
-  mainWindow.show();
+  mainWindow.show ();
   return QApplication::exec ();
 }
