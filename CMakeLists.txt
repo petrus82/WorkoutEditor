@@ -5,11 +5,10 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 include (stdlib-modules)
 
 # Set Project name and version here
-project(workouteditor 
+project(workouteditor
   VERSION 0.0.1
-  DESCRIPTION "Template for a C++ library project using cmake and C++-20 modules."
+  DESCRIPTION "Qt6 workout editor with power-zone training visualization."
   LANGUAGES CXX
-  HOMEPAGE_URL https://github.com/petrus82/ccct
 )
 
 # Add required libraries
@@ -89,11 +88,6 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   Qt6::Gui
   Qt6::Widgets
   workoutlib::workoutlib
-)
-
-install(TARGETS ${LIBRARY_NAME} 
-  DESTINATION ${CMAKE_BINARY_DIR}/build
-  COMPONENT lib
 )
 
 # Generate config.cppm
