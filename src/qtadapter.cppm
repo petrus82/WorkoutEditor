@@ -1,9 +1,13 @@
 module;
 
+// clang-format off
+// Keep <bits/stdc++.h> before the Qt includes: Qt's qobjectdefs.h defines the
+// (empty) `emit` macro, which would mangle std::syncbuf::emit() in <syncstream>.
 #include <bits/stdc++.h>
 #include <QtCore>
 #include <QtGui>
 #include <QtWidgets>
+// clang-format on
 
 export module Qt;
 import std;
