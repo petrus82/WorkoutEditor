@@ -134,7 +134,12 @@ void paintEvent(QPaintEvent *) override
             double minutes = intervalDuration(subInterval);
 
             const double watt = intervalIntensity(subInterval);
-            const quint16 pwZone = *subInterval.getIntensity().getPowerZone(Level::Low);
+            QColor fill {zoneColors.first()};
+            if (const auto pwZone {subInterval.getIntensity().getPowerZone(Level::Low)};
+                pwZone && *pwZone >= 1 && *pwZone <= zoneColors.size())
+            {
+                fill = zoneColors.at(*pwZone - 1);
+            }
             const double x0 = getX(xStart);
             const double x1 = getX(xStart + minutes);
             const double yTop = getY(watt);
@@ -148,7 +153,7 @@ void paintEvent(QPaintEvent *) override
             {
                 painter.setPen(Qt::lightGray);
             }
-            painter.setBrush(zoneColors.at(pwZone));
+            painter.setBrush(fill);
             painter.drawRect(QRectF(x0, yTop, x1 - x0, getY(0) - yTop));
 
             xStart += minutes;
@@ -238,7 +243,12 @@ double intervalDuration(const Interval &interval) const
 
 double intervalIntensity(const Interval &interval) const
 {
-    return *interval.getIntensity().getWatts();
+    if (const auto watts {interval.getIntensity().getWatts()}; watts)
+    {
+        return static_cast<double>(*watts);
+    }
+    // FTP unset or unsupported conversion: draw at zero height instead of crashing.
+    return 0.0;
 }
 
 void drawRepeatBracket(
