@@ -13,8 +13,15 @@ export class WorkoutModel : public QStandardItemModel
 public:
   explicit WorkoutModel (const Workout *workout, QList<QColor> zoneColors,
                          QObject *parent = nullptr)
-      : m_workout (workout), m_zoneColors (zoneColors)
+      : QStandardItemModel (parent), m_workout (workout),
+        m_zoneColors (zoneColors)
   {
+    // The colour list must cover every power zone exactly once; a mismatch
+    // is a developer error, not a runtime condition.
+    if (zoneColors.size () != Colors::powerZoneCount)
+      {
+        std::terminate ();
+      }
     buildTree ();
     QObject::connect (this, &WorkoutModel::dataChanged, this,
                       &WorkoutModel::onDataChanged);
@@ -39,6 +46,49 @@ public:
   const Interval *getInterval (const QModelIndex &index) const
   { return getInterval (itemFromIndex (index)); }
 
+  // Read-only locator: the path stored on a tree item (top-level index
+  // followed by sub-interval indices). Empty when the item has no path.
+  static std::vector<std::size_t> pathOf (const QStandardItem *item)
+  {
+    if (item == nullptr)
+      {
+        return {};
+      }
+    const QVariant value{ item->data (std::to_underlying (Roles::PathRole)) };
+    if (!value.isValid ())
+      {
+        return {};
+      }
+    return value.value<std::vector<std::size_t>> ();
+  }
+
+  // Read-only locator: the tree item whose interval matches, via a
+  // depth-first walk. Null when no item maps to the interval.
+  QStandardItem *itemForInterval (const Interval *interval) const
+  {
+    if (interval == nullptr)
+      {
+        return nullptr;
+      }
+    return findIntervalItem (invisibleRootItem (), interval);
+  }
+
+  // Read-only: the node kind stored on a tree item (interval or repeat).
+  // Defaults to WorkoutType for items without node metadata.
+  static NodeType nodeType (const QStandardItem *item)
+  {
+    if (item == nullptr)
+      {
+        return NodeType::WorkoutType;
+      }
+    const QVariant value{ item->data (std::to_underlying (Roles::NodeRole)) };
+    if (!value.isValid ())
+      {
+        return NodeType::WorkoutType;
+      }
+    return static_cast<NodeType> (value.toInt ());
+  }
+
   void reload (const Workout *workout)
   {
     m_workout = workout;
@@ -49,17 +99,26 @@ public:
 
   void onDataChanged ()
   {
+    // clear() re-emits dataChanged; the guard stops the re-entrant rebuild.
+    if (m_rebuilding)
+      {
+        return;
+      }
+    m_rebuilding = true;
     clear ();
     buildTree ();
+    m_rebuilding = false;
   }
 
 private:
   void buildTree ()
   {
+    // Paths index top-level intervals only; the joined view from begin()
+    // additionally expands sub-intervals and repeats and must not be used
+    // for the top-level rows.
     QStandardItem *parentItem = invisibleRootItem ();
-    std::size_t row{ 0 };
-    for (auto intervalIt{ m_workout->begin () };
-         intervalIt != m_workout->end (); ++intervalIt, ++row)
+    const auto intervals{ m_workout->getIntervals () };
+    for (std::size_t row{ 0 }; row < intervals.size (); ++row)
       {
         appendInterval (parentItem, { row });
       }
@@ -90,21 +149,23 @@ private:
         return;
       }
 
-    qint8 powerZone{ 1 };
+    // Zone index (0-based) for the interval colour. A failed conversion
+    // (heart-rate unit or unset FTP) keeps the zone-1 fallback; a zone
+    // value outside the known range is a developer error, because files
+    // with invalid zones are rejected at open time.
+    qsizetype zoneIndex{ 0 };
 
-    if (auto retVal{ interval->getIntensity ().getPowerZone () }; retVal)
+    if (const auto retVal{ interval->getIntensity ().getPowerZone () }; retVal)
       {
-        powerZone = retVal.value ();
+        const auto zone{ static_cast<qsizetype> (retVal.value ()) };
+        if (zone < 1 || zone > m_zoneColors.size ())
+          {
+            std::terminate ();
+          }
+        zoneIndex = zone - 1;
       }
 
-    if (powerZone < 1 || powerZone > m_zoneColors.size ())
-      {
-        item->setData (QColor (Qt::lightGray), Qt::DecorationRole);
-      }
-    else
-      {
-        item->setData (m_zoneColors.at (powerZone - 1), Qt::DecorationRole);
-      }
+    item->setData (m_zoneColors.at (zoneIndex), Qt::DecorationRole);
     setRowHeight (item);
     parentItem->appendRow (item);
 
@@ -139,33 +200,35 @@ private:
       }
   }
 
+  QStandardItem *findIntervalItem (QStandardItem *parent,
+                                   const Interval *interval) const
+  {
+    for (int row = 0; row < parent->rowCount (); ++row)
+      {
+        QStandardItem *child{ parent->child (row) };
+        if (getInterval (child) == interval)
+          {
+            return child;
+          }
+        if (QStandardItem *found{ findIntervalItem (child, interval) }; found)
+          {
+            return found;
+          }
+      }
+    return nullptr;
+  }
+
   const Interval *resolveInterval (const std::vector<std::size_t> &path) const
   {
-    if (!m_workout || path.empty ())
+    if (m_workout == nullptr || path.empty ())
       {
         return nullptr;
       }
-    if (path[0] >= m_workout->getIntervals ().size ())
+    // intervalAt owns the bounds-checked path walk; the const Workout*
+    // yields a const Interval*.
+    if (const auto resolved{ m_workout->intervalAt (path) }; resolved)
       {
-        return nullptr;
-      }
-
-    auto intervalIt{ m_workout->begin () };
-    std::advance (intervalIt, static_cast<std::ptrdiff_t> (path[0]));
-    if (intervalIt != m_workout->end ())
-      {
-        const Interval *interval = std::addressof (*intervalIt);
-
-        for (std::size_t depth = 1; depth < path.size (); ++depth)
-          {
-            const auto &subIntervals = interval->getSubIntervals ();
-            if (path.at (depth) >= subIntervals.size ())
-              {
-                return nullptr;
-              }
-            interval = &subIntervals.at (path.at (depth));
-          }
-        return interval;
+        return resolved.value ();
       }
     return nullptr;
   }
@@ -180,4 +243,5 @@ private:
   // Non owning
   const Workout *m_workout;
   QList<QColor> m_zoneColors;
+  bool m_rebuilding{ false };
 };

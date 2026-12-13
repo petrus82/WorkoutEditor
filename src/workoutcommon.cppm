@@ -11,6 +11,9 @@ export enum class NodeType
 
 export namespace Colors
 {
+// Number of power zones (PWZ::P1..P7). Colour lists must match this count.
+constexpr qsizetype powerZoneCount{ 7 };
+
 QColor zone1{ Qt::gray };
 QColor zone2{ Qt::blue };
 QColor zone3{ Qt::darkBlue };

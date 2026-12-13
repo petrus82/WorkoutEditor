@@ -17,6 +17,12 @@ public:
   explicit WorkoutView (const Workout *workout, QWidget *parent)
       : QWidget (parent), m_workout (workout)
   {
+    // The colour list must cover every power zone exactly once; a mismatch
+    // is a developer error, not a runtime condition.
+    if (zoneColors.size () != powerZoneCount)
+      {
+        std::terminate ();
+      }
   }
 
   void setMaxPower (double watts)
@@ -137,12 +143,20 @@ protected:
             double minutes = intervalDuration (subInterval);
 
             const double watt = intervalIntensity (subInterval);
+            // A failed conversion (heart-rate unit or unset FTP) keeps the
+            // zone-1 fallback; a zone outside the known range is a developer
+            // error, because files with invalid zones are rejected at open.
             QColor fill{ zoneColors.first () };
             if (const auto pwZone{
                     subInterval.getIntensity ().getPowerZone (Level::Low) };
-                pwZone && *pwZone >= 1 && *pwZone <= zoneColors.size ())
+                pwZone)
               {
-                fill = zoneColors.at (*pwZone - 1);
+                const auto zone{ static_cast<qsizetype> (*pwZone) };
+                if (zone < 1 || zone > zoneColors.size ())
+                  {
+                    std::terminate ();
+                  }
+                fill = zoneColors.at (zone - 1);
               }
             const double x0 = getX (xStart);
             const double x1 = getX (xStart + minutes);
@@ -355,4 +369,18 @@ public:
   static std::vector<std::ptrdiff_t>
   testCalculateBlockEnds (const Workouts::Repeats &repeats)
   { return WorkoutView::calculateBlockEnds (repeats); }
+
+  // Observability for the UI test registry: the plot axes only expose the
+  // clamped maxima indirectly, so the raw members are read here instead.
+  static double maxPowerOf (const WorkoutView &view)
+  { return view.m_maxPower; }
+
+  static double powerStepOf (const WorkoutView &view)
+  { return view.m_powerStep; }
+
+  static double maxDurationOf (const WorkoutView &view)
+  { return view.m_maxDuration; }
+
+  static double durationStepOf (const WorkoutView &view)
+  { return view.m_durationStep; }
 };
