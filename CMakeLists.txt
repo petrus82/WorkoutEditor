@@ -19,6 +19,11 @@ project(workouteditor
 set(TESTING ON)
 message("Testing: ${TESTING}")
 
+## Sanitizers (ASan/UBSan/LSan) for test binaries only, never the app
+option(ENABLE_SANITIZERS
+       "Build test binaries with ASan/UBSan/LSan (coverage is disabled)" OFF)
+message("Sanitizers: ${ENABLE_SANITIZERS}")
+
 # Qt stuff
 set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC ON)
@@ -127,26 +132,107 @@ target_link_libraries(Tests PUBLIC
   workoutlib::workoutlib
   gtest
 )
+
+# UI test binary: custom macro-free test registry (testregistry + ui_tests
+# modules), no gtest, no moc. The module glob above only covers src/*.cppm,
+# so the test modules are listed explicitly.
+add_executable(UiTests
+  src/tests/ui_tests_main.cpp
+)
+target_sources(UiTests
+  PUBLIC
+    src/tests/ui_tests_main.cpp
+  PUBLIC
+    FILE_SET CXX_MODULES
+    BASE_DIRS ${BASE_DIRS}
+    FILES
+      ${MODULE_FILES}
+      src/tests/testregistry.cppm
+      src/tests/ui_tests.cppm
+)
+target_link_libraries(UiTests PUBLIC
+  Qt6::Core
+  Qt6::Gui
+  Qt6::Widgets
+  Qt6::Test
+  workoutlib::workoutlib
+)
+
 include(CTest)
 enable_testing()
 
-# Add test coverage flags for Clang
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+# Add test coverage flags for Clang (coverage is incompatible with sanitizers,
+# so it is disabled in sanitizer builds)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT ENABLE_SANITIZERS)
   message("Enabling test coverage flags for Clang")
   target_compile_options(Tests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
   target_link_options(Tests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
+  target_compile_options(UiTests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
+  target_link_options(UiTests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
+endif()
+
+# Sanitizer flags for test binaries (Clang only)
+if(ENABLE_SANITIZERS)
+  if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(WARNING "ENABLE_SANITIZERS is only supported with Clang; ignoring.")
+  else()
+    message("Enabling ASan/UBSan/LSan for test binaries")
+    target_compile_options(Tests PRIVATE
+      -fsanitize=address,undefined
+      -fno-omit-frame-pointer
+      -fno-sanitize-recover=address)
+    target_link_options(Tests PRIVATE
+      -fsanitize=address,undefined
+      -fno-omit-frame-pointer)
+    target_compile_options(UiTests PRIVATE
+      -fsanitize=address,undefined
+      -fno-omit-frame-pointer
+      -fno-sanitize-recover=address)
+    target_link_options(UiTests PRIVATE
+      -fsanitize=address,undefined
+      -fno-omit-frame-pointer)
+  endif()
 endif()
 
 # Copy additional files into build tree
 # file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/testfiles/" DESTINATION ${CMAKE_BINARY_DIR})
 
-add_test(
-  NAME LibraryTests
-  COMMAND Tests
-  DEPENDS coverage_target
-)
+# Sanitizer runtime settings shared by both test binaries. Note: manual runs
+# without these env vars get UBSan's recover mode (report + continue); ASan
+# still aborts regardless.
+set(SANITIZER_ENVIRONMENT
+  "ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=0;UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
 
-# Get test coverage data
-include(coverage)
+if(ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  # Sanitizer builds: fail fast on any UB detection; no coverage dependency.
+  add_test(NAME LibraryTests COMMAND Tests)
+  set_tests_properties(LibraryTests PROPERTIES
+    ENVIRONMENT "${SANITIZER_ENVIRONMENT}")
+  add_test(NAME UiTests COMMAND UiTests -platform offscreen)
+  set_tests_properties(UiTests PROPERTIES
+    ENVIRONMENT "${SANITIZER_ENVIRONMENT}")
+else()
+  # Coverage is produced by the separate `coverage_target` ninja target (see
+  # cmake/coverage.cmake). ctest's DEPENDS property only links tests, not
+  # build targets, and add_test has no DEPENDS keyword, so no linkage is set
+  # here; run `ninja coverage_target` for lcov data.
+  #
+  # Both test binaries are coverage-instrumented in this configuration.
+  # Point every run's profile file into the build directory with a distinct
+  # name per binary: ctest runs (from any working directory) never drop
+  # profraw files into the source tree, and the two binaries cannot
+  # overwrite each other's profile data.
+  add_test(NAME LibraryTests COMMAND Tests)
+  set_tests_properties(LibraryTests PROPERTIES
+    ENVIRONMENT "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/default.profraw")
+  add_test(NAME UiTests COMMAND UiTests -platform offscreen)
+  set_tests_properties(UiTests PROPERTIES
+    ENVIRONMENT "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/ui_tests.profraw")
+endif()
+
+# Get test coverage data (disabled in sanitizer builds)
+if(NOT ENABLE_SANITIZERS)
+  include(coverage)
+endif()
 
 endif()

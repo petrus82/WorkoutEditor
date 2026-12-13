@@ -29,6 +29,18 @@
                 "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/gnu-toolchain.cmake",
                 "CMAKE_BUILD_TYPE": "Debug"
             }
+        },
+        {
+            "name": "Clang Debug Sanitizers",
+            "generator": "Ninja",
+            "inherits": "Clang Debug Build",
+            "warnings": {
+                "experimental": false
+            },
+            "binaryDir": "${sourceDir}/build-asan",
+            "cacheVariables": {
+                "ENABLE_SANITIZERS": "ON"
+            }
         }
     ]
 }

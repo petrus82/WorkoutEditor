@@ -1,47 +1,56 @@
 # Generate coverage data using llvm-cov and llvm-profdata
 # Can be used by the "Coverage Gutters" vscode extension to display test coverage data
+#
+# All artifacts use absolute paths inside the build directory, so profile data
+# never lands in the source directory — regardless of the working directory
+# the commands are invoked from.
+#
+# The steps are phony targets (no cached OUTPUT files): every invocation of
+# coverage_target re-runs the test binaries, so the profile data always
+# matches the current binaries (a stale profraw produces "mismatched data"
+# warnings from llvm-cov).
 
 find_program(LLVM_PROFDATA_EXECUTABLE llvm-profdata REQUIRED)
 find_program(LLVM_COV_EXECUTABLE llvm-cov REQUIRED)
 
-set(COVERAGE_RAW_FILE   "default.profraw")
-set(COVERAGE_DATA_FILE  "default.profdata")
-set(COVERAGE_OUT  "lcov.info")
+set(COVERAGE_RAW_FILE     "${CMAKE_BINARY_DIR}/default.profraw")
+set(UI_TESTS_RAW_FILE     "${CMAKE_BINARY_DIR}/ui_tests.profraw")
+set(COVERAGE_DATA_FILE    "${CMAKE_BINARY_DIR}/default.profdata")
+set(COVERAGE_OUT          "${CMAKE_BINARY_DIR}/lcov.info")
 
-# Run tests with LLVM_PROFILE_FILE set so instrumentation writes profraw data.
-add_custom_command(
-    OUTPUT "${COVERAGE_RAW_FILE}"
-    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-    COMMENT "Generating Raw LLVM profile data"
+# Run both test binaries with LLVM_PROFILE_FILE set so instrumentation writes
+# profraw data into the build directory. UiTests runs offscreen (no display).
+add_custom_target(coverage_run_tests
     COMMAND ${CMAKE_COMMAND} -E env LLVM_PROFILE_FILE=${COVERAGE_RAW_FILE} $<TARGET_FILE:Tests>
+    COMMAND ${CMAKE_COMMAND} -E env LLVM_PROFILE_FILE=${UI_TESTS_RAW_FILE} $<TARGET_FILE:UiTests> -platform offscreen
+    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     VERBATIM
 )
 
-# Merge the raw profile into profdata.
-add_custom_command(
-    OUTPUT "${COVERAGE_DATA_FILE}"
-    WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
-    COMMENT "Merging LLVM profile data"
-    DEPENDS "${COVERAGE_RAW_FILE}"
+# Merge the raw profiles into profdata.
+add_custom_target(coverage_merge
+    DEPENDS coverage_run_tests
     COMMAND "${LLVM_PROFDATA_EXECUTABLE}" merge --sparse
             "${COVERAGE_RAW_FILE}"
+            "${UI_TESTS_RAW_FILE}"
             -o "${COVERAGE_DATA_FILE}"
+    BYPRODUCTS "${COVERAGE_DATA_FILE}"
     VERBATIM
 )
 
-# Generate json data
-add_custom_command(
-    OUTPUT ${COVERAGE_OUT}
-    DEPENDS ${COVERAGE_DATA_FILE}
-    COMMENT "Generating json data"
-    COMMAND "${LLVM_COV_EXECUTABLE}" export 
-        --format=lcov 
-        --object=$<TARGET_FILE:Tests> 
-        --instr-profile=${COVERAGE_DATA_FILE} 
+# Generate lcov data covering both test binaries.
+add_custom_target(coverage_export
+    DEPENDS coverage_merge
+    COMMAND "${LLVM_COV_EXECUTABLE}" export
+        --format=lcov
+        --object=$<TARGET_FILE:Tests>
+        --object=$<TARGET_FILE:UiTests>
+        --instr-profile=${COVERAGE_DATA_FILE}
         > ${COVERAGE_OUT}
+    BYPRODUCTS "${COVERAGE_OUT}"
     VERBATIM
 )
 
 add_custom_target(coverage_target
-    DEPENDS "${COVERAGE_OUT}"
+    DEPENDS coverage_export
 )
