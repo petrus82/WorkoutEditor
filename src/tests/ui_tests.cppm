@@ -1,0 +1,903 @@
+export module ui_tests;
+
+import std;
+import Qt;
+import testregistry;
+import mainwindow;
+import workoutmodel;
+import workoutview;
+import workoutcommon;
+import workoutlib;
+import interval;
+import signal;
+
+namespace
+{
+// ---- Named values ----
+// Fixture and expectation values, named to keep the tests readable and to
+// satisfy the magic-number checks.
+
+// Demo workout fixture.
+const constexpr std::uint16_t demoFtpWatts{ 200 };
+const constexpr std::uint16_t topIntervalOneWatts{ 150 };
+const constexpr std::uint16_t topIntervalOneSubOneWatts{ 100 };
+const constexpr std::uint16_t topIntervalOneSubTwoWatts{ 120 };
+const constexpr std::uint16_t topIntervalTwoWatts{ 200 };
+const constexpr std::uint16_t topIntervalThreeWatts{ 100 };
+const constexpr int topIntervalOneSeconds{ 60 };
+const constexpr int topIntervalOneSubSeconds{ 30 };
+const constexpr int topIntervalTwoSeconds{ 45 };
+const constexpr int topIntervalThreeSeconds{ 60 };
+
+// Zone workout fixture.
+const constexpr int zoneSeconds{ 30 };
+
+// Round-trip fixture.
+const constexpr std::uint16_t roundTripFtpWatts{ 200 };
+const constexpr std::uint16_t roundTripParentWatts{ 180 };
+const constexpr std::uint16_t roundTripSubOneWatts{ 140 };
+const constexpr std::uint16_t roundTripSubTwoWatts{ 160 };
+const constexpr std::uint16_t roundTripSoloWatts{ 120 };
+const constexpr int roundTripParentSeconds{ 90 };
+const constexpr int roundTripSubSeconds{ 45 };
+const constexpr int roundTripSoloSeconds{ 30 };
+
+// View tests.
+const constexpr int testViewWidth{ 800 };
+const constexpr int testViewHeight{ 600 };
+const constexpr double plotMaxPower{ 300.0 };
+const constexpr double plotMaxDuration{ 60.0 };
+const constexpr double belowClampFloor{ 5.0 };
+const constexpr double clampFloor{ 10.0 };
+const constexpr double roundingInput{ 24.0 };
+const constexpr double roundedDuration{ 20.0 };
+
+// FTP test (FTP is global state: pick a target guaranteed to differ from
+// the spinbox's initial value).
+const constexpr int ftpLowTarget{ 250 };
+const constexpr int ftpHighTarget{ 300 };
+
+// Sub-interval button test.
+const constexpr int subAddIntensity{ 110 };
+const constexpr int subAddDuration{ 25 };
+
+// Signal test: the two emissions sum to this.
+const constexpr int emissionSum{ 5 };
+
+// Runner self-test.
+const constexpr int variantSample{ 42 };
+
+// Floating-point comparison tolerance for geometry assertions.
+const constexpr double comparisonTolerance{ 1e-9 };
+
+// Zone invariant and invalid-zone test.
+const constexpr std::ptrdiff_t expectedZoneCount{ 7 };
+const constexpr std::uint16_t zoneAboveRange{ 8 };
+
+// ---- Fixtures ----
+
+// Three top-level intervals:
+//  0: topIntervalOneWatts / topIntervalOneSeconds, two sub-intervals
+//     (topIntervalOneSubOneWatts / topIntervalOneSubSeconds,
+//      topIntervalOneSubTwoWatts / topIntervalOneSubSeconds)
+//  1: topIntervalTwoWatts / topIntervalTwoSeconds, one repeat (no subs)
+//  2: topIntervalThreeWatts / topIntervalThreeSeconds, no children
+Workouts::Workout buildDemoWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "Demo workout", "Demo notes." };
+  workout.setFtp (demoFtpWatts);
+
+  Interval first{ Intensity{ IntensityPair{ topIntervalOneWatts,
+                                            topIntervalOneWatts },
+                             IntensityUnit::Watts },
+                  std::chrono::seconds{ topIntervalOneSeconds } };
+  first.addSubInterval (
+      Interval{ Intensity{ IntensityPair{ topIntervalOneSubOneWatts,
+                                          topIntervalOneSubOneWatts },
+                           IntensityUnit::Watts },
+                std::chrono::seconds{ topIntervalOneSubSeconds } });
+  first.addSubInterval (
+      Interval{ Intensity{ IntensityPair{ topIntervalOneSubTwoWatts,
+                                          topIntervalOneSubTwoWatts },
+                           IntensityUnit::Watts },
+                std::chrono::seconds{ topIntervalOneSubSeconds } });
+  workout.addInterval (std::move (first));
+
+  Interval second{ Intensity{ IntensityPair{ topIntervalTwoWatts,
+                                             topIntervalTwoWatts },
+                              IntensityUnit::Watts },
+                   std::chrono::seconds{ topIntervalTwoSeconds } };
+  second.addRepeat (Repeat{ .begin = -1, .end = -1, .times = 3 });
+  workout.addInterval (std::move (second));
+
+  Interval third{ Intensity{ IntensityPair{ topIntervalThreeWatts,
+                                            topIntervalThreeWatts },
+                             IntensityUnit::Watts },
+                  std::chrono::seconds{ topIntervalThreeSeconds } };
+  workout.addInterval (std::move (third));
+
+  return workout;
+}
+
+// One interval per power zone (PowerZone unit, zone = row index + 1).
+Workouts::Workout buildZoneWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "Zone workout", "One interval per power zone." };
+  for (std::size_t zone{ 1 };
+       zone <= static_cast<std::size_t> (Colors::powerZoneCount); ++zone)
+    {
+      workout.addInterval (Interval{
+          Intensity{ IntensityPair{ static_cast<std::uint16_t> (zone),
+                                    static_cast<std::uint16_t> (zone) },
+                     IntensityUnit::PowerZone },
+          std::chrono::seconds{ zoneSeconds } });
+    }
+  return workout;
+}
+
+// Round-trip fixture: watts-only, no repeats (the plan format normalises
+// repeats on read and only writes them for intervals with sub-intervals).
+Workouts::Workout buildRoundTripWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "Round trip", "Save and reopen." };
+  workout.setFtp (roundTripFtpWatts);
+
+  Interval parent{ Intensity{ IntensityPair{ roundTripParentWatts,
+                                             roundTripParentWatts },
+                              IntensityUnit::Watts },
+                   std::chrono::seconds{ roundTripParentSeconds } };
+  parent.addSubInterval (Interval{
+      Intensity{ IntensityPair{ roundTripSubOneWatts, roundTripSubOneWatts },
+                 IntensityUnit::Watts },
+      std::chrono::seconds{ roundTripSubSeconds } });
+  parent.addSubInterval (Interval{
+      Intensity{ IntensityPair{ roundTripSubTwoWatts, roundTripSubTwoWatts },
+                 IntensityUnit::Watts },
+      std::chrono::seconds{ roundTripSubSeconds } });
+  workout.addInterval (std::move (parent));
+
+  Interval solo{ Intensity{
+                     IntensityPair{ roundTripSoloWatts, roundTripSoloWatts },
+                     IntensityUnit::Watts },
+                 std::chrono::seconds{ roundTripSoloSeconds } };
+  workout.addInterval (std::move (solo));
+
+  return workout;
+}
+
+// ---- Helpers ----
+
+void selectRow (QTreeView &view, const QModelIndex &index)
+{
+  view.selectionModel ()->select (index, QItemSelectionModel::ClearAndSelect
+                                             | QItemSelectionModel::Rows);
+}
+
+bool nearlyEqual (double left, double right)
+{ return std::abs (left - right) < comparisonTolerance; }
+
+QAction *findActionByText (const QObject &parent, const QString &text)
+{
+  const auto actions{ parent.findChildren<QAction *> () };
+  for (auto *action : actions)
+    {
+      if (action->text ().contains (text))
+        {
+          return action;
+        }
+    }
+  return nullptr;
+}
+} // namespace
+
+/**
+ * @brief Registers all UI tests. Called explicitly by the runner (no
+ * static-initializer self-registration) so linkage order cannot drop tests.
+ */
+export void registerUiTests ()
+{
+  auto &registry = testing::Registry::instance ();
+
+  registry.add (
+      "runner.selfTest",
+      [] (testing::FailureCollector &checks)
+        {
+          checks.checkEq (2 + 2, 4, "arithmetic works");
+          checks.checkTrue (QApplication::instance () != nullptr,
+                            "QApplication must exist under the runner");
+          checks.checkEq (QString{ "Qt" }, QString{ "Qt" },
+                          "QString comparison");
+          checks.checkEq (testing::describe (QVariant{ variantSample }),
+                          std::string ("42"), "QVariant description");
+        });
+
+  // Regression guard: the WorkoutModel constructor must forward its parent
+  // to the QStandardItemModel base. Dropping the parent leaves the model
+  // orphaned — it is never deleted with the window. The parent assertion
+  // catches that in any build; the construct-and-destroy path additionally
+  // lets LSan flag the leak in sanitizer builds.
+  registry.add (
+      "model.parentForwarding",
+      [] (testing::FailureCollector &checks)
+        {
+          auto workout{ buildDemoWorkout () };
+          QMainWindow window;
+          auto *model
+              = new WorkoutModel (&workout, Colors::zoneColors, &window);
+          checks.checkTrue (model->parent () == &window,
+                            "model is parented to the given QObject");
+
+          // Window owns the widget.
+          // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+          auto *tree = new QTreeView (&window);
+          tree->setModel (model);
+          checks.checkTrue (tree != nullptr, "tree view created");
+
+          // window, model and tree are destroyed at scope end; the
+          // model must be freed with the window (no leak under LSan).
+        });
+
+  // ---- Test 1: model tree structure ----
+  registry.add (
+      "model.treeStructure",
+      [] (testing::FailureCollector &checks)
+        {
+          auto workout{ buildDemoWorkout () };
+          WorkoutModel model{ &workout, Colors::zoneColors };
+
+          checks.checkEq (model.rowCount (), 3, "three top-level rows");
+          checks.checkEq (
+              model.data (model.index (0, 0), Qt::DisplayRole).toString (),
+              QStringLiteral ("Interval 1"), "first row text");
+          checks.checkEq (
+              model.data (model.index (1, 0), Qt::DisplayRole).toString (),
+              QStringLiteral ("Interval 2"), "second row text");
+          checks.checkEq (
+              model.data (model.index (2, 0), Qt::DisplayRole).toString (),
+              QStringLiteral ("Interval 3"), "third row text");
+
+          // Interval 0 carries two sub-interval rows.
+          checks.checkEq (model.rowCount (model.index (0, 0)), 2,
+                          "two sub-interval rows under interval 1");
+          checks.checkEq (model
+                              .data (model.index (0, 0, model.index (0, 0)),
+                                     Qt::DisplayRole)
+                              .toString (),
+                          QStringLiteral ("Interval 1"), "first sub row text");
+          checks.checkEq (model
+                              .data (model.index (1, 0, model.index (0, 0)),
+                                     Qt::DisplayRole)
+                              .toString (),
+                          QStringLiteral ("Interval 2"),
+                          "second sub row text");
+
+          // Interval 1 carries one repeat row.
+          checks.checkEq (model.rowCount (model.index (1, 0)), 1,
+                          "one repeat row under interval 2");
+          checks.checkEq (model
+                              .data (model.index (0, 0, model.index (1, 0)),
+                                     Qt::DisplayRole)
+                              .toString (),
+                          QStringLiteral ("Repeat 3x"), "repeat row text");
+
+          // Interval 2 has no children.
+          checks.checkEq (model.rowCount (model.index (2, 0)), 0,
+                          "no children under interval 3");
+        });
+
+  // ---- Test 2: path round-trip ----
+  registry.add (
+      "model.pathRoundTrip",
+      [] (testing::FailureCollector &checks)
+        {
+          auto workout{ buildDemoWorkout () };
+          const auto &intervals{ workout.getIntervals () };
+          WorkoutModel model{ &workout, Colors::zoneColors };
+
+          std::size_t row{ 0 };
+          for (const auto &interval : intervals)
+            {
+              const auto index{ model.index (static_cast<int> (row), 0) };
+              auto *item{ model.itemFromIndex (index) };
+              checks.checkTrue (item != nullptr, "item exists");
+              checks.checkTrue (
+                  model.getInterval (item) == &interval,
+                  std::format ("getInterval matches interval {}", row));
+              checks.checkEq (WorkoutModel::pathOf (item),
+                              std::vector<std::size_t>{ row },
+                              std::format ("pathOf row {}", row));
+              checks.checkEq (WorkoutModel::nodeType (item),
+                              NodeType::IntervalType,
+                              std::format ("nodeType row {}", row));
+              ++row;
+            }
+
+          // Sub-interval round-trip via the library locator.
+          auto *subItem
+              = model.itemFromIndex (model.index (0, 0, model.index (0, 0)));
+          checks.checkTrue (subItem != nullptr, "sub item exists");
+          checks.checkEq (WorkoutModel::pathOf (subItem),
+                          (std::vector<std::size_t>{ 0, 0 }),
+                          "sub interval path");
+          const auto resolved
+              = workout.intervalAt (std::vector<std::size_t>{ 0, 0 });
+          checks.checkTrue (resolved.has_value (),
+                            "intervalAt resolves the sub path");
+          if (resolved)
+            {
+              checks.checkTrue (model.getInterval (subItem)
+                                    == resolved.value (),
+                                "getInterval matches the sub interval");
+            }
+
+          // itemForInterval walks back to the same item.
+          checks.checkTrue (
+              model.itemForInterval (&*std::next (intervals.begin ()))
+                  == model.itemFromIndex (model.index (1, 0)),
+              "itemForInterval finds the second top-level interval");
+
+          // Null and invalid inputs.
+          checks.checkTrue (
+              model.getInterval (static_cast<QStandardItem *> (nullptr))
+                  == nullptr,
+              "null item yields null interval");
+          checks.checkTrue (model.getInterval (QModelIndex{}) == nullptr,
+                            "invalid index yields null interval");
+          checks.checkTrue (model.itemForInterval (nullptr) == nullptr,
+                            "null interval yields null item");
+          checks.checkTrue (WorkoutModel::pathOf (nullptr).empty (),
+                            "null item has empty path");
+        });
+
+  // ---- Test 3: zone colour invariant and mapping ----
+  registry.add (
+      "model.zoneColors",
+      [] (testing::FailureCollector &checks)
+        {
+          checks.checkEq (Colors::zoneColors.size (), Colors::powerZoneCount,
+                          "zone colour count matches the zone count");
+          checks.checkEq (Colors::powerZoneCount, expectedZoneCount,
+                          "exactly seven power zones");
+
+          auto workout{ buildZoneWorkout () };
+          WorkoutModel model{ &workout, Colors::zoneColors };
+
+          for (std::size_t zone{ 1 };
+               zone <= static_cast<std::size_t> (Colors::powerZoneCount);
+               ++zone)
+            {
+              const auto index{ model.index (static_cast<int> (zone - 1), 0) };
+              const auto decoration
+                  = model.data (index, Qt::DecorationRole).value<QColor> ();
+              const auto expected{ Colors::zoneColors.at (
+                  static_cast<int> (zone - 1)) };
+              checks.checkTrue (
+                  decoration == expected,
+                  std::format ("zone {} maps to its colour", zone));
+            }
+        });
+
+  // ---- Test 4: repeat rows carry repeat metadata ----
+  registry.add (
+      "model.repeatRows",
+      [] (testing::FailureCollector &checks)
+        {
+          auto workout{ buildDemoWorkout () };
+          WorkoutModel model{ &workout, Colors::zoneColors };
+
+          const auto repeatIndex{ model.index (0, 0, model.index (1, 0)) };
+          auto *repeatItem{ model.itemFromIndex (repeatIndex) };
+          checks.checkTrue (repeatItem != nullptr, "repeat item exists");
+          checks.checkEq (WorkoutModel::nodeType (repeatItem),
+                          NodeType::RepeatType, "repeat node type");
+          checks.checkEq (
+              model.data (repeatIndex, Qt::DisplayRole).toString (),
+              QStringLiteral ("Repeat 3x"), "repeat display text");
+          // The repeat row carries its parent interval's path.
+          checks.checkEq (WorkoutModel::pathOf (repeatItem),
+                          (std::vector<std::size_t>{ 1 }),
+                          "repeat row carries the parent path");
+        });
+
+  // ---- Test 5: onDataChanged recursion guard (ASan/LSan smoke) ----
+  registry.add ("model.recursionGuard",
+                [] (testing::FailureCollector &checks)
+                  {
+                    auto workout{ buildDemoWorkout () };
+                    WorkoutModel model{ &workout, Colors::zoneColors };
+
+                    // onDataChanged() clears and rebuilds; clear() re-emits
+                    // dataChanged, which would re-enter without the guard.
+                    // Repeated rebuilds must stay intact and never overflow.
+                    model.onDataChanged ();
+                    model.onDataChanged ();
+                    model.reload (&workout);
+                    model.onDataChanged ();
+
+                    checks.checkEq (model.rowCount (), 3,
+                                    "tree intact after repeated rebuilds");
+                    checks.checkEq (model.rowCount (model.index (0, 0)), 2,
+                                    "sub rows intact after rebuild");
+                    checks.checkEq (model.rowCount (model.index (1, 0)), 1,
+                                    "repeat row intact after rebuild");
+                  });
+
+  // ---- Test 7: plot area and axis mapping ----
+  registry.add (
+      "view.plotMapping",
+      [] (testing::FailureCollector &checks)
+        {
+          auto workout{ buildDemoWorkout () };
+          WorkoutView view{ &workout, nullptr };
+          view.resize (testViewWidth, testViewHeight);
+          view.setMaxPower (plotMaxPower);
+          view.setMaxDuration (plotMaxDuration);
+
+          const QRectF area{ view.plotArea () };
+          checks.checkTrue (area.width () > 0, "plot area has width");
+          checks.checkTrue (area.height () > 0, "plot area has height");
+          checks.checkTrue (nearlyEqual (view.getX (0), area.left ()),
+                            "getX(0) maps to the left edge");
+          checks.checkTrue (
+              nearlyEqual (view.getX (plotMaxDuration), area.right ()),
+              "getX(maxDuration) maps to the right edge");
+          checks.checkTrue (nearlyEqual (view.getY (0), area.bottom ()),
+                            "getY(0) maps to the bottom edge");
+          checks.checkTrue (
+              nearlyEqual (view.getY (plotMaxPower), area.top ()),
+              "getY(maxPower) maps to the top edge");
+        });
+
+  // ---- Test 8: setter clamping ----
+  registry.add ("view.setterClamping",
+                [] (testing::FailureCollector &checks)
+                  {
+                    auto workout{ buildDemoWorkout () };
+                    WorkoutView view{ &workout, nullptr };
+
+                    view.setMaxPower (belowClampFloor);
+                    checks.checkEq (WorkoutViewTests::maxPowerOf (view),
+                                    clampFloor, "maxPower clamped to 10");
+                    view.setPowerStep (belowClampFloor);
+                    checks.checkEq (WorkoutViewTests::powerStepOf (view),
+                                    clampFloor, "powerStep clamped to 10");
+                    view.setDurationStep (belowClampFloor);
+                    checks.checkEq (WorkoutViewTests::durationStepOf (view),
+                                    clampFloor, "durationStep clamped to 10");
+
+                    // Step is 10 now: the input rounds down to a multiple.
+                    view.setMaxDuration (roundingInput);
+                    checks.checkEq (WorkoutViewTests::maxDurationOf (view),
+                                    roundedDuration,
+                                    "maxDuration rounds to a step multiple");
+                    view.setMaxDuration (2);
+                    checks.checkEq (WorkoutViewTests::maxDurationOf (view),
+                                    clampFloor, "maxDuration clamped to 10");
+                  });
+
+  // ---- Test 9: main window smoke ----
+  registry.add (
+      "mainwindow.smoke",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+
+          checks.checkTrue (window->findChild<QMenuBar *> () != nullptr,
+                            "menu bar exists");
+          checks.checkTrue (window->findChild<QToolBar *> () != nullptr,
+                            "toolbar exists");
+          checks.checkTrue (window->findChild<QSplitter *> () != nullptr,
+                            "splitter exists");
+          checks.checkTrue (window->findChild<QTreeView *> () != nullptr,
+                            "tree view exists");
+          checks.checkTrue (window->findChild<QStackedWidget *> () != nullptr,
+                            "right panel stack exists");
+          // WorkoutView has no Q_OBJECT, so it is located through
+          // the test hook rather than findChild.
+          checks.checkTrue (MainWindowUITests::workoutView (*window)
+                                != nullptr,
+                            "workout view exists");
+
+          const auto actions{ window->findChildren<QAction *> () };
+          checks.checkTrue (!actions.isEmpty (), "actions exist");
+          checks.checkTrue (
+              findActionByText (*window, QStringLiteral ("&Open..."))
+                  != nullptr,
+              "open action exists");
+          checks.checkTrue (
+              findActionByText (*window, QStringLiteral ("&Save")) != nullptr,
+              "save action exists");
+          checks.checkTrue (
+              findActionByText (*window, QStringLiteral ("&Add Interval"))
+                  != nullptr,
+              "add interval action exists");
+          checks.checkTrue (
+              findActionByText (*window, QStringLiteral ("&Remove Interval"))
+                  != nullptr,
+              "remove interval action exists");
+
+          auto *stack{ MainWindowUITests::panelStack (*window) };
+          checks.checkTrue (stack != nullptr, "panel stack reachable");
+          checks.checkTrue (stack->currentWidget () == stack->widget (0),
+                            "initial view shown first");
+        });
+
+  // ---- Test 10: FTP spinbox updates the workout ----
+  registry.add (
+      "mainwindow.ftpUpdate",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          auto *ftpSpin{ MainWindowUITests::ftpSpinBox (*window) };
+          checks.checkTrue (ftpSpin != nullptr, "FTP spinbox exists");
+
+          const int initialFtp{ ftpSpin->value () };
+          const int targetFtp
+              = initialFtp == ftpLowTarget ? ftpHighTarget : ftpLowTarget;
+          ftpSpin->setValue (targetFtp);
+
+          checks.checkEq (static_cast<int> (
+                              MainWindowUITests::workout (*window)->getFtp ()),
+                          targetFtp, "workout FTP updated");
+          checks.checkEq (ftpSpin->value (), targetFtp,
+                          "spinbox shows the new FTP");
+          checks.checkTrue (MainWindowUITests::workoutView (*window)
+                                != nullptr,
+                            "view survived the repaint");
+        });
+
+  // ---- Test 11: view interval selection drives the panel ----
+  registry.add (
+      "mainwindow.viewSelection",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+          const auto &intervals
+              = MainWindowUITests::workout (*window)->getIntervals ();
+
+          // Selecting the second top-level interval from the view.
+          MainWindowUITests::workoutView (*window)
+              ->intervalSelected.emitSignal (&*std::next (intervals.begin ()));
+
+          checks.checkEq (
+              MainWindowUITests::panelStack (*window)->currentIndex (),
+              MainWindowUITests::intervalPanelIndex (),
+              "stack switched to the interval panel");
+          checks.checkEq (MainWindowUITests::selectedPath (*window),
+                          (std::vector<std::size_t>{ 1 }),
+                          "selection path set");
+          checks.checkEq (MainWindowUITests::selectedNodeType (*window),
+                          NodeType::IntervalType, "node type is interval");
+          checks.checkTrue (!MainWindowUITests::treeView (*window)
+                                 ->selectionModel ()
+                                 ->selectedIndexes ()
+                                 .isEmpty (),
+                            "tree row selected");
+
+          // Toggling off (nullptr) clears the selection.
+          MainWindowUITests::workoutView (*window)
+              ->intervalSelected.emitSignal (nullptr);
+          checks.checkTrue (MainWindowUITests::selectedPath (*window).empty (),
+                            "selection cleared");
+          auto *stack{ MainWindowUITests::panelStack (*window) };
+          checks.checkTrue (stack->currentWidget () == stack->widget (0),
+                            "stack back on the initial view");
+        });
+
+  // ---- Test 12: tree selection populates the interval panel ----
+  registry.add (
+      "mainwindow.treeSelection",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+          auto *tree{ MainWindowUITests::treeView (*window) };
+          auto *model{ MainWindowUITests::treeModel (*window) };
+
+          // Top-level row 1: topIntervalTwoWatts / topIntervalTwoSeconds.
+          selectRow (*tree, model->index (1, 0));
+          checks.checkEq (MainWindowUITests::selectedPath (*window),
+                          (std::vector<std::size_t>{ 1 }),
+                          "path from tree selection");
+          checks.checkEq (MainWindowUITests::selectedNodeType (*window),
+                          NodeType::IntervalType, "node type is interval");
+          checks.checkEq (
+              MainWindowUITests::intensityValue (*window)->value (),
+              topIntervalTwoWatts, "intensity populated");
+          checks.checkEq (MainWindowUITests::durationValue (*window)->value (),
+                          topIntervalTwoSeconds, "duration populated");
+
+          // Sub-interval row {0, 0}: topIntervalOneSubOneWatts /
+          // topIntervalOneSubSeconds.
+          selectRow (*tree, model->index (0, 0, model->index (0, 0)));
+          checks.checkEq (MainWindowUITests::selectedPath (*window),
+                          (std::vector<std::size_t>{ 0, 0 }),
+                          "sub interval path");
+          checks.checkEq (
+              MainWindowUITests::intensityValue (*window)->value (),
+              topIntervalOneSubOneWatts, "sub intensity populated");
+          checks.checkEq (MainWindowUITests::durationValue (*window)->value (),
+                          topIntervalOneSubSeconds, "sub duration populated");
+
+          // Repeat row: every editing control disabled.
+          selectRow (*tree, model->index (0, 0, model->index (1, 0)));
+          checks.checkEq (MainWindowUITests::selectedNodeType (*window),
+                          NodeType::RepeatType, "repeat node type");
+          checks.checkTrue (
+              !MainWindowUITests::addSubIntervalButton (*window)->isEnabled (),
+              "add sub disabled on repeat row");
+          checks.checkTrue (
+              !MainWindowUITests::removeSubIntervalButton (*window)
+                   ->isEnabled (),
+              "remove sub disabled on repeat row");
+          checks.checkTrue (
+              !MainWindowUITests::removeIntervalAction (*window)->isEnabled (),
+              "remove interval disabled on repeat row");
+        });
+
+  // ---- Test 13: interval add/remove buttons and button states ----
+  registry.add (
+      "mainwindow.subIntervalButtons",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+          auto *tree{ MainWindowUITests::treeView (*window) };
+          auto *model{ MainWindowUITests::treeModel (*window) };
+          auto *removeIntervalAction
+              = MainWindowUITests::removeIntervalAction (*window);
+
+          // Top-level add/remove via the toolbar actions.
+          auto *addIntervalAction
+              = findActionByText (*window, QStringLiteral ("&Add Interval"));
+          checks.checkTrue (addIntervalAction != nullptr,
+                            "add interval action found");
+          addIntervalAction->trigger ();
+          checks.checkEq (
+              MainWindowUITests::workout (*window)->getIntervals ().size (), 4,
+              "top-level interval added");
+          checks.checkEq (MainWindowUITests::selectedPath (*window),
+                          (std::vector<std::size_t>{ 3 }),
+                          "new top-level row selected");
+          checks.checkTrue (removeIntervalAction->isEnabled (),
+                            "remove interval enabled for top-level");
+
+          removeIntervalAction->trigger ();
+          checks.checkEq (
+              MainWindowUITests::workout (*window)->getIntervals ().size (), 3,
+              "top-level interval removed");
+          checks.checkTrue (MainWindowUITests::selectedPath (*window).empty (),
+                            "selection cleared after remove");
+
+          // Sub-interval add on interval 0 (two sub-intervals).
+          selectRow (*tree, model->index (0, 0));
+          checks.checkTrue (
+              MainWindowUITests::addSubIntervalButton (*window)->isEnabled (),
+              "add sub enabled for interval");
+          checks.checkTrue (
+              !MainWindowUITests::removeSubIntervalButton (*window)
+                   ->isEnabled (),
+              "remove sub disabled at top level");
+
+          MainWindowUITests::subIntervalIntensity (*window)->setValue (
+              subAddIntensity);
+          MainWindowUITests::subIntervalDuration (*window)->setValue (
+              subAddDuration);
+          MainWindowUITests::addSubIntervalButton (*window)->click ();
+
+          const auto &intervals
+              = MainWindowUITests::workout (*window)->getIntervals ();
+          checks.checkEq ((*intervals.begin ()).getSubIntervals ().size (), 3,
+                          "sub-interval added");
+          checks.checkEq (model->rowCount (model->index (0, 0)), 3,
+                          "tree rows grew");
+
+          // Select the new sub-interval {0, 2} and remove it.
+          selectRow (*tree, model->index (2, 0, model->index (0, 0)));
+          checks.checkEq (MainWindowUITests::selectedPath (*window),
+                          (std::vector<std::size_t>{ 0, 2 }),
+                          "sub row selected");
+          checks.checkTrue (
+              MainWindowUITests::removeSubIntervalButton (*window)
+                  ->isEnabled (),
+              "remove sub enabled for sub row");
+          checks.checkTrue (!removeIntervalAction->isEnabled (),
+                            "remove interval disabled for sub row");
+          MainWindowUITests::removeSubIntervalButton (*window)->click ();
+
+          const auto intervalsAfterRemoval
+              = MainWindowUITests::workout (*window)->getIntervals ();
+          checks.checkEq (
+              (*intervalsAfterRemoval.begin ()).getSubIntervals ().size (), 2,
+              "sub-interval removed");
+          checks.checkTrue (MainWindowUITests::selectedPath (*window).empty (),
+                            "selection cleared after sub remove");
+        });
+
+  // ---- Test 14: signal receiver lifetime ----
+  registry.add (
+      "signal.receiverLifetime",
+      [] (testing::FailureCollector &checks)
+        {
+          // Custom Signal: the receiver outlives the emissions and
+          // both die cleanly (no lingering references).
+          struct Counter
+          {
+            int calls{ 0 };
+            void handle (int value) { calls += value; }
+          };
+          {
+            Signal<int> signal;
+            Counter counter;
+            signal.connect (&counter, &Counter::handle);
+            signal.emitSignal (2);
+            signal.emitSignal (3);
+            checks.checkEq (counter.calls, emissionSum,
+                            "both emissions delivered");
+          }
+
+          // Qt signals: a receiver deleted before emission is
+          // auto-disconnected, so emitting cannot touch freed memory
+          // (ASan would catch a use-after-free here).
+          QStandardItemModel model;
+          // The model owns appended items.
+          // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+          model.appendRow (new QStandardItem ("row"));
+          int survivingCalls{ 0 };
+          // Raw receiver by design: deleted below to verify Qt
+          // auto-disconnect. NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+          auto *deletedReceiver{ new QObject };
+          QObject::connect (&model, &QStandardItemModel::dataChanged,
+                            deletedReceiver,
+                            [] (const QModelIndex &, const QModelIndex) {});
+          QObject::connect (
+              &model, &QStandardItemModel::dataChanged, &model,
+              [&survivingCalls] (const QModelIndex &, const QModelIndex)
+                { ++survivingCalls; });
+          // Deliberate delete: the test checks Qt drops the connection.
+          // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+          delete deletedReceiver;
+          model.setData (model.index (0, 0), QVariant{ "changed" },
+                         Qt::DisplayRole);
+          checks.checkEq (survivingCalls, 1, "surviving receiver called once");
+        });
+
+  // ---- Test 15a: open/save round-trip ----
+  registry.add (
+      "file.openSaveRoundTrip",
+      [] (testing::FailureCollector &checks)
+        {
+          auto original{ buildRoundTripWorkout () };
+          const auto tempDir = std::filesystem::temp_directory_path ()
+                               / "workouteditor_ui_tests";
+          std::filesystem::create_directories (tempDir);
+          const auto filePath{ tempDir / "roundtrip.plan" };
+
+          if (const auto saved{ original.saveFile (filePath) }; !saved)
+            {
+              checks.fail (std::format ("save failed: {}", saved.error ()));
+              std::filesystem::remove (filePath);
+              std::filesystem::remove (tempDir);
+              return;
+            }
+
+          const auto reopened{ Workouts::openFile (filePath) };
+          if (!reopened)
+            {
+              checks.fail (
+                  std::format ("reopen failed: {}", reopened.error ()));
+              std::filesystem::remove (filePath);
+              std::filesystem::remove (tempDir);
+              return;
+            }
+
+          const auto &originalIntervals{ original.getIntervals () };
+          const auto &reopenedIntervals{ reopened->getIntervals () };
+          checks.checkEq (reopenedIntervals.size (), originalIntervals.size (),
+                          "interval count preserved");
+          const auto comparedCount = std::min (reopenedIntervals.size (),
+                                               originalIntervals.size ());
+          for (std::size_t index{ 0 }; index < comparedCount; ++index)
+            {
+              const auto reopenedIt
+                  = std::next (reopenedIntervals.begin (),
+                               static_cast<std::ptrdiff_t> (index));
+              const auto originalIt
+                  = std::next (originalIntervals.begin (),
+                               static_cast<std::ptrdiff_t> (index));
+              checks.checkEq (
+                  reopenedIt->getDuration ().count (),
+                  originalIt->getDuration ().count (),
+                  std::format ("duration preserved for interval {}", index));
+              checks.checkEq (
+                  reopenedIt->getIntensity ().getTarget (Workouts::Level::Low),
+                  originalIt->getIntensity ().getTarget (Workouts::Level::Low),
+                  std::format ("intensity preserved for interval {}", index));
+              checks.checkEq (reopenedIt->getSubIntervals ().size (),
+                              originalIt->getSubIntervals ().size (),
+                              std::format ("sub-interval count preserved for "
+                                           "interval {}",
+                                           index));
+            }
+
+          // The model tree built from the reopened workout matches
+          // the original's top-level structure. Sub-row counts are
+          // not compared: the plan format writes REPEAT=0 for
+          // intervals without repeats and the reader turns that into
+          // a times=0 repeat row (workoutlib format quirk).
+          WorkoutModel originalModel{ &original, Colors::zoneColors };
+          WorkoutModel reopenedModel{ &reopened.value (), Colors::zoneColors };
+          checks.checkEq (reopenedModel.rowCount (), originalModel.rowCount (),
+                          "tree row count matches");
+          checks.checkEq (
+              reopenedModel.data (reopenedModel.index (0, 0), Qt::DisplayRole)
+                  .toString (),
+              originalModel.data (originalModel.index (0, 0), Qt::DisplayRole)
+                  .toString (),
+              "first row text matches");
+          checks.checkEq (
+              reopenedModel.data (reopenedModel.index (1, 0), Qt::DisplayRole)
+                  .toString (),
+              originalModel.data (originalModel.index (1, 0), Qt::DisplayRole)
+                  .toString (),
+              "second row text matches");
+
+          std::filesystem::remove (filePath);
+          std::filesystem::remove (tempDir);
+        });
+
+  // ---- Test 15b: invalid power-zone rejection ----
+  registry.add (
+      "file.invalidZoneRejection",
+      [] (testing::FailureCollector &checks)
+        {
+          // Files cannot carry out-of-range zones through the plan
+          // format (PowerZone is normalised to Watts on write), so
+          // the validation is exercised on in-memory workouts — the
+          // same check openFile runs before loading.
+          auto window{ std::make_unique<MainWindowUI> () };
+
+          auto valid{ buildZoneWorkout () };
+          checks.checkTrue (
+              MainWindowUITests::validatePowerZones (*window, valid)
+                  .has_value (),
+              "zones 1-7 accepted");
+
+          auto invalid{ buildRoundTripWorkout () };
+          const auto target
+              = invalid.intervalAt (std::vector<std::size_t>{ 0 });
+          checks.checkTrue (target.has_value (),
+                            "intervalAt resolves the target");
+          if (target)
+            {
+              target.value ()->setIntensity (Workouts::Intensity{
+                  Workouts::IntensityPair{ zoneAboveRange, zoneAboveRange },
+                  Workouts::IntensityUnit::PowerZone });
+            }
+          const auto zoneTooHigh
+              = MainWindowUITests::validatePowerZones (*window, invalid);
+          checks.checkTrue (!zoneTooHigh, "zone 8 rejected");
+          if (!zoneTooHigh)
+            {
+              checks.checkTrue (zoneTooHigh.error ().contains ("out of range"),
+                                "error message mentions the range");
+            }
+
+          const auto sameTarget
+              = invalid.intervalAt (std::vector<std::size_t>{ 0 });
+          if (sameTarget)
+            {
+              sameTarget.value ()->setIntensity (Workouts::Intensity{
+                  Workouts::IntensityPair{ static_cast<std::uint16_t> (0),
+                                           static_cast<std::uint16_t> (0) },
+                  Workouts::IntensityUnit::PowerZone });
+            }
+          checks.checkTrue (
+              !MainWindowUITests::validatePowerZones (*window, invalid),
+              "zone 0 rejected");
+        });
+}
