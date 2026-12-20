@@ -561,7 +561,8 @@ export void registerUiTests ()
 
           // Selecting the second top-level interval from the view.
           MainWindowUITests::workoutView (*window)
-              ->intervalSelected.emitSignal (&*std::next (intervals.begin ()));
+              ->intervalSelected ()
+              .emitSignal (&*std::next (intervals.begin ()));
 
           checks.checkEq (
               MainWindowUITests::panelStack (*window)->currentIndex (),
@@ -580,7 +581,8 @@ export void registerUiTests ()
 
           // Toggling off (nullptr) clears the selection.
           MainWindowUITests::workoutView (*window)
-              ->intervalSelected.emitSignal (nullptr);
+              ->intervalSelected ()
+              .emitSignal (nullptr);
           checks.checkTrue (MainWindowUITests::selectedPath (*window).empty (),
                             "selection cleared");
           auto *stack{ MainWindowUITests::panelStack (*window) };

@@ -27,45 +27,46 @@ public:
 
   void setMaxPower (double watts)
   {
-    m_maxPower = qMax (10.0, watts);
+    m_maxPower = qMax (minimumAxisValue, watts);
     update ();
   }
 
   void setPowerStep (double watts)
   {
-    m_powerStep = qMax (10.0, watts);
+    m_powerStep = qMax (minimumAxisValue, watts);
     update ();
   }
 
   void setMaxDuration (double minutes)
   {
-    m_maxDuration
-        = qMax (10.0, qRound (minutes / m_durationStep) * m_durationStep);
+    m_maxDuration = qMax (minimumAxisValue,
+                          qRound (minutes / m_durationStep) * m_durationStep);
     update ();
   }
 
   void setDurationStep (double minutes)
   {
-    m_durationStep = qMax (10.0, minutes);
+    m_durationStep = qMax (minimumAxisValue, minutes);
     update ();
   }
 
   QRectF plotArea () const
   {
-    return QRectF (m_margin, m_topAreaHeight, width () - m_margin - 10,
+    return QRectF (m_margin, m_topAreaHeight,
+                   width () - m_margin - plotRightPadding,
                    height () - m_margin - m_topAreaHeight);
   }
 
   double getX (double minutes) const
   {
     const QRectF rect = plotArea ();
-    return rect.left () + rect.width () * minutes / m_maxDuration;
+    return rect.left () + (rect.width () * minutes / m_maxDuration);
   }
 
   double getY (double watts) const
   {
     const QRectF rect = plotArea ();
-    return rect.bottom () - rect.height () * watts / m_maxPower;
+    return rect.bottom () - (rect.height () * watts / m_maxPower);
   }
 
   void reload (const Workout *workout)
@@ -74,10 +75,13 @@ public:
     QWidget::update ();
   }
 
-  Signal<const Interval *> intervalSelected;
+  // Emitted when the plot is clicked: the interval under the cursor, or
+  // nullptr when the click misses. Consumers (the main window) connect to
+  // this signal.
+  Signal<const Interval *> &intervalSelected () { return m_intervalSelected; }
 
 protected:
-  void paintEvent (QPaintEvent *) override
+  void paintEvent (QPaintEvent *event) override
   {
     QPainter painter (this);
     const QRectF rect = plotArea ();
@@ -92,36 +96,45 @@ protected:
 
     // ---- y axis: watts ticks every powerStep() ----
     painter.setPen (Qt::gray);
-    for (double watts = 0; watts <= m_maxPower + 0.5; watts += m_powerStep)
+    for (int tick = 0; tick * m_powerStep <= m_maxPower + tickTolerance;
+         ++tick)
       {
-        const double y = getY (watts);
-        painter.drawLine (QPointF (rect.left (), y),
-                          QPointF (rect.right (), y));
-        painter.drawText (QRectF (0, y - 8, m_margin - 6, 16),
+        const double watts = tick * m_powerStep;
+        const double tickY = getY (watts);
+        painter.drawLine (QPointF (rect.left (), tickY),
+                          QPointF (rect.right (), tickY));
+        painter.drawText (QRectF (0, tickY - tickLabelTopOffset,
+                                  m_margin - labelMarginGap, labelStripHeight),
                           Qt::AlignRight | Qt::AlignVCenter,
                           QString::number (int (watts)));
       }
 
     // ---- x axis: minute ticks every durationStep() ----
-    for (double minute = 0; minute <= m_maxDuration + 0.5;
-         minute += m_durationStep)
+    for (int tick = 0; tick * m_durationStep <= m_maxDuration + tickTolerance;
+         ++tick)
       {
-        const double x = getX (minute);
-        painter.drawLine (QPointF (x, rect.top ()),
-                          QPointF (x, rect.bottom ()));
+        const double minute = tick * m_durationStep;
+        const double tickX = getX (minute);
+        painter.drawLine (QPointF (tickX, rect.top ()),
+                          QPointF (tickX, rect.bottom ()));
         painter.drawText (
-            QRectF (x - 25, rect.bottom () + 4, 50, m_margin - 10),
+            QRectF (tickX - (xAxisLabelWidth / 2),
+                    rect.bottom () + xAxisLabelBelowOffset, xAxisLabelWidth,
+                    m_margin - xAxisLabelMarginGap),
             Qt::AlignHCenter | Qt::AlignTop, QString::number (int (minute)));
       }
 
     // Add unit labels
     painter.setFont (m_titleFont);
 
-    painter.drawText (QRectF (10, m_margin, m_margin - 6, 16),
+    painter.drawText (QRectF (wattsLabelLeft, m_margin,
+                              m_margin - labelMarginGap, labelStripHeight),
                       Qt::AlignRight | Qt::AlignVCenter, QString ("Watts"));
-    painter.drawText (QRectF (rect.left () + rect.width () / 2 - 50,
-                              rect.bottom () + 20, 75, m_margin - 20),
-                      Qt::AlignHCenter | Qt::AlignTop, QString ("Minutes"));
+    painter.drawText (
+        QRectF (rect.left () + (rect.width () / 2) - minutesLabelOffset,
+                rect.bottom () + minutesLabelBelowOffset, minutesLabelWidth,
+                m_margin - minutesLabelMarginGap),
+        Qt::AlignHCenter | Qt::AlignTop, QString ("Minutes"));
     painter.setFont (m_standardFont);
 
     // ---- intervals as filled boxes ----
@@ -148,7 +161,8 @@ protected:
             // error, because files with invalid zones are rejected at open.
             QColor fill{ zoneColors.first () };
             if (const auto pwZone{
-                    subInterval.getIntensity ().getPowerZone (Level::Low) };
+                    subInterval.getIntensity ().getPowerZone (Level::Low),
+                };
                 pwZone)
               {
                 const auto zone{ static_cast<qsizetype> (*pwZone) };
@@ -188,9 +202,9 @@ protected:
 
   void mousePressEvent (QMouseEvent *event) override
   {
-    auto *interval = intervalAt (event->position ());
+    const auto *interval = intervalAt (event->position ());
     m_selected = (interval == m_selected) ? nullptr : interval;
-    intervalSelected.emitSignal (m_selected);
+    m_intervalSelected.emitSignal (m_selected);
     QWidget::mousePressEvent (event);
     update ();
   }
@@ -220,19 +234,16 @@ private:
   static bool isEndOfBlock (std::span<std::ptrdiff_t> blocks,
                             std::ptrdiff_t currentBlock)
   {
-    for (const auto &block : blocks)
-      {
-        if (block == currentBlock)
-          {
-            return true;
-          }
-      }
-    return false;
+    return std::ranges::any_of (blocks, [currentBlock] (std::ptrdiff_t block)
+                                  { return block == currentBlock; });
   }
+
   const Interval *intervalAt (const QPointF &pos) const
   {
-    if (!m_workout)
-      return nullptr;
+    if (m_workout == nullptr)
+      {
+        return nullptr;
+      }
     double xStart = 0;
     for (const auto &interval : *m_workout)
       {
@@ -255,10 +266,13 @@ private:
     return nullptr;
   }
 
-  double intervalDuration (const Interval &interval) const
-  { return interval.getDuration ().count () / 60.0; }
+  static double intervalDuration (const Interval &interval)
+  {
+    return static_cast<double> (interval.getDuration ().count ())
+           / secondsPerMinute;
+  }
 
-  double intervalIntensity (const Interval &interval) const
+  static double intervalIntensity (const Interval &interval)
   {
     if (const auto watts{ interval.getIntensity ().getWatts () }; watts)
       {
@@ -270,7 +284,7 @@ private:
   }
 
   void drawRepeatBracket (QPainter &painter, double start, double end,
-                          double y, int times) const
+                          double bracketY, unsigned int times) const
   {
     const double x0 = getX (start);
     const double x1 = getX (end);
@@ -282,24 +296,24 @@ private:
     QPainterPath path;
 
     // Start at the bottom of the left bracket.
-    path.moveTo (x0, y + tickHeight);
+    path.moveTo (x0, bracketY + tickHeight);
 
     // Rounded left corner.
-    path.quadTo (x0, y, x0 + radius, y);
+    path.quadTo (x0, bracketY, x0 + radius, bracketY);
 
     // Horizontal first top.
-    path.lineTo (center - radius, y);
+    path.lineTo (center - radius, bracketY);
 
     // first corner up
-    path.quadTo (center, y, center, y - radius);
+    path.quadTo (center, bracketY, center, bracketY - radius);
     // corner down
-    path.quadTo (center, y, center + radius, y);
+    path.quadTo (center, bracketY, center + radius, bracketY);
 
     // Horizontal second top.
-    path.lineTo (x1 - radius, y);
+    path.lineTo (x1 - radius, bracketY);
 
     // Rounded right corner.
-    path.quadTo (x1, y, x1, y + tickHeight);
+    path.quadTo (x1, bracketY, x1, bracketY + tickHeight);
 
     painter.setPen (Qt::gray);
     painter.setBrush (Qt::NoBrush);
@@ -307,12 +321,13 @@ private:
 
     // Add dashed lines
     painter.setPen (QPen (Qt::gray, 1, Qt::DashLine));
-    painter.drawLine (x0, getY (0), x0, y + radius);
-    painter.drawLine (x1, getY (0), x1, y + radius);
+    painter.drawLine (QPointF (x0, getY (0)), QPointF (x0, bracketY + radius));
+    painter.drawLine (QPointF (x1, getY (0)), QPointF (x1, bracketY + radius));
 
     // Repeat count above the bracket.
-    painter.drawText (QRectF (x0, y - 20, x1 - x0, 16), Qt::AlignCenter,
-                      QString ("x%1").arg (times));
+    painter.drawText (QRectF (x0, bracketY - repeatCountAboveOffset, x1 - x0,
+                              labelStripHeight),
+                      Qt::AlignCenter, QString ("x%1").arg (times));
   }
 
   void drawRepeats (QPainter &painter, const Interval *interval,
@@ -320,7 +335,7 @@ private:
                     double repeatY) const
   {
     const auto subIntervals = interval->getSubIntervals ();
-    const auto repeats = interval->getRepeats ();
+    const auto &repeats = interval->getRepeats ();
 
     for (auto repeatEnd = endPositions.rbegin ();
          repeatEnd != endPositions.rend (); ++repeatEnd)
@@ -328,37 +343,63 @@ private:
         const auto repeatIndex
             = std::distance (repeatEnd, endPositions.rend ()) - 1;
 
-        if (repeatIndex + 1 < repeats.size () && repeats.size () > 0)
+        if (repeatIndex + 1 < repeats.size () && !repeats.empty ())
           {
-            for (std::size_t index = 1;
-                 index < repeats.at (repeatIndex + 1).times; ++index)
+            const auto previousTimes = repeats.at (repeatIndex + 1).times;
+            for (std::uint32_t index = 1; index < previousTimes; ++index)
               {
-                const int previousTimes = repeats.at (repeatIndex + 1).times;
-                const int previousWidth
+                const double previousWidth
                     = (*(repeatEnd - 1) - parentStart) / previousTimes;
-                const int width = *repeatEnd - parentStart;
-                const int start = parentStart + (index * (previousWidth));
-                const int end = start + width;
+                const double width = *repeatEnd - parentStart;
+                const double start = parentStart + (index * previousWidth);
+                const double end = start + width;
                 drawRepeatBracket (painter, start, end, repeatY,
                                    repeats.at (repeatIndex).times);
               }
           }
         drawRepeatBracket (painter, parentStart, *repeatEnd, repeatY,
                            repeats.at (repeatIndex).times);
-        repeatY += 25.0;
+        repeatY += repeatRowSpacing;
       }
   }
 
 private:
+  // Plot axis defaults (watts / minutes) and geometry (pixels).
+  static constexpr double defaultMaxPower{ 500.0 };
+  static constexpr double defaultPowerStep{ 50.0 };
+  static constexpr double defaultMaxDuration{ 90.0 };
+  static constexpr double defaultDurationStep{ 10.0 };
+  static constexpr double minimumAxisValue{ 10.0 };
+  // Guards the axis tick loops against floating-point accumulation drift.
+  static constexpr double tickTolerance{ 0.5 };
+  static constexpr double secondsPerMinute{ 60.0 };
+  static constexpr int plotMargin{ 50 };
+  static constexpr int topAreaHeight{ 100 };
+  static constexpr int plotRightPadding{ 10 };
+  static constexpr int labelStripHeight{ 16 };
+  static constexpr int tickLabelTopOffset{ 8 };
+  static constexpr int labelMarginGap{ 6 };
+  static constexpr int wattsLabelLeft{ 10 };
+  static constexpr int xAxisLabelWidth{ 50 };
+  static constexpr int xAxisLabelBelowOffset{ 4 };
+  static constexpr int xAxisLabelMarginGap{ 10 };
+  static constexpr int minutesLabelOffset{ 50 };
+  static constexpr int minutesLabelBelowOffset{ 20 };
+  static constexpr int minutesLabelWidth{ 75 };
+  static constexpr int minutesLabelMarginGap{ 20 };
+  static constexpr int repeatCountAboveOffset{ 20 };
+  static constexpr int repeatRowSpacing{ 25 };
+
   const Workout *m_workout;
 
   const Interval *m_selected{ nullptr };
-  double m_maxPower{ 500.0 };
-  double m_powerStep{ 50.0 };
-  double m_maxDuration{ 90.0 };
-  double m_durationStep{ 10.0 };
-  qint16 m_margin{ 50 };
-  qint16 m_topAreaHeight{ 100 };
+  Signal<const Interval *> m_intervalSelected;
+  double m_maxPower{ defaultMaxPower };
+  double m_powerStep{ defaultPowerStep };
+  double m_maxDuration{ defaultMaxDuration };
+  double m_durationStep{ defaultDurationStep };
+  qint16 m_margin{ plotMargin };
+  qint16 m_topAreaHeight{ topAreaHeight };
   const QFont m_titleFont{ "Adwaita Sans", 12 };
   const QFont m_standardFont{ "Adwaita Sans", 9 };
 };

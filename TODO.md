@@ -11,7 +11,7 @@
   - populates the interval panel for the selected interval,
   - optionally selects the corresponding row in the tree view.
 - [x] Connect `m_treeView->selectionChanged` / clicked to a similar handler.
-- [ ] Connect `m_workoutTreeModel::typeChanged` / `onDataChanged` to the right panel.
+- [ ] Connect `m_workoutTreeModel::typeChanged` / `onDataChanged` to the right panel. (`typeChanged` is now private after the clang-tidy cleanup — expose an accessor or use Qt's `dataChanged` when wiring.)
 - [ ] Connect `action: new` → new workout (or a placeholder) and `action: quit` → close/quit.
 - [x] Wire the FTP `QSpinBox` `valueChanged` to `m_workout->setFtp(...)` and repaint/update.
 - [ ] Populate statistics labels (duration, TSS, intensity factor, average power, maximum power) — currently static/empty.
@@ -36,7 +36,7 @@
 - [ ] Fix `CMakeLists.txt` install rule: `install(TARGETS ${LIBRARY_NAME} ...)` — `LIBRARY_NAME` is undefined. Remove or define it.
 - [ ] Update template metadata/README (project description, homepage URL, setup instructions).
 - [x] Verify `coverage_target` works with Clang (`ninja -C build coverage_target`). — runs both test binaries fresh, merges, exports lcov for both; all artifacts land in the build dir.
-- [ ] Resolve the remaining **pre-existing** clang-tidy warnings (deferred by decision; none were introduced by the test/sanitizer work): workoutview 74, mainwindow 65, workoutcommon 24, workoutmodel 7 — 170 total. (`cppcoreguidelines-owning-memory` is fully consolidated: every raw `new` of a QObject subclass now goes through `getQtObjectPtr` in the new `qobjectptr` module, which holds the single justified suppression; 56 of the 58 per-site NOLINTs are gone, leaving two in `ui_tests.cppm` — a non-QObject `QStandardItem` adopted by its model, and the deliberate `delete` in the receiver-lifetime test.)
+- [x] Resolve the remaining **pre-existing** clang-tidy warnings (was: workoutview 74, mainwindow 65, workoutcommon 24, workoutmodel 7 — 170 total; deferred by decision). Fixed across the codebase: magic numbers became named constants, unchecked `operator[]` became `.at()`, float axis loops became integer tick loops, non-const globals became `const`, and public data members moved behind accessors. `cppcoreguidelines-owning-memory` stays consolidated in the `qobjectptr` module (single justified suppression; the two remaining NOLINTs in `ui_tests.cppm` cover a non-QObject `QStandardItem` and a deliberate `delete`). A full clang-tidy sweep over all project files is warning-free; the only leftovers are 4 clang-analyzer dead-store warnings inside the external workoutlib library (separate project).
 - [ ] Populate or remove empty `testfiles/` and `.vscode/`.
 - [ ] Decide on mockups/Python tooling (`workout_editor_mockup.py`, `extract_uuid.py`, PNG) — keep, move, or remove.
 - [x] Consider removing `default.profraw` from the repo / gitignore it. — untracked, deleted, `*.profraw`/`*.profdata` ignored; all profile writes go to the build dir.

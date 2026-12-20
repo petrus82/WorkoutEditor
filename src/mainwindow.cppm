@@ -20,6 +20,7 @@ public:
   explicit MainWindowUI ()
       : m_menu (getQtObjectPtr<QMenuBar> (this)),
         m_toolBar (getQtObjectPtr<QToolBar> (this)),
+        m_splitter (getQtObjectPtr<QSplitter> ()),
         m_workout (std::make_unique<Workouts::Workout> ("My workout",
                                                         "My workout notes."))
   {
@@ -28,7 +29,6 @@ public:
     QWidget *center = getQtObjectPtr<QWidget> ();
     this->setCentralWidget (center);
     QHBoxLayout *centralLayout = getQtObjectPtr<QHBoxLayout> (center);
-    m_splitter = getQtObjectPtr<QSplitter> ();
     centralLayout->addWidget (m_splitter);
 
     createLeftPanel ();
@@ -40,7 +40,7 @@ public:
     QObject::connect (m_treeView->selectionModel (),
                       &QItemSelectionModel::selectionChanged, this,
                       &MainWindowUI::onTreeSelectionChanged);
-    m_workoutView->intervalSelected.connect (
+    m_workoutView->intervalSelected ().connect (
         this, &MainWindowUI::onViewIntervalSelected);
 
     m_splitter->setOrientation (Qt::Horizontal);
@@ -48,7 +48,8 @@ public:
     m_splitter->setStretchFactor (0, 0);
     m_splitter->setStretchFactor (1, 1);
     m_splitter->setStretchFactor (2, 0);
-    m_splitter->setSizes ({ 260, 900, 310 });
+    m_splitter->setSizes (
+        { leftPanelWidth, centerPanelWidth, rightPanelWidth });
   }
 
   void addMenues ()
@@ -113,7 +114,8 @@ public:
           margin-left: 6px;
           margin-right: 6px;
       })");
-    m_toolBar->setContentsMargins (10, 10, 10, 10);
+    m_toolBar->setContentsMargins (toolBarMargin, toolBarMargin, toolBarMargin,
+                                   toolBarMargin);
   }
 
   void createLeftPanel ()
@@ -154,7 +156,7 @@ public:
 
     auto *topLayout = getQtObjectPtr<QHBoxLayout> (topFrame);
     topLayout->setContentsMargins (0, 0, 0, 0);
-    topLayout->setSpacing (6);
+    topLayout->setSpacing (zoneRowSpacing);
 
     auto *ftpLabel = getQtObjectPtr<QLabel> ("FTP: ");
     m_ftpSpinBox = getQtObjectPtr<QSpinBox> ();
@@ -180,21 +182,22 @@ public:
         auto *zoneWidget = getQtObjectPtr<QWidget> (topFrame);
         auto *zoneLayout = getQtObjectPtr<QHBoxLayout> (zoneWidget);
         zoneLayout->setContentsMargins (0, 0, 0, 0);
-        zoneLayout->setSpacing (5);
+        zoneLayout->setSpacing (zoneItemSpacing);
 
         // Colored square
         auto *colorLabel = getQtObjectPtr<QLabel> (zoneWidget);
-        colorLabel->setFixedSize (14, 14);
+        colorLabel->setFixedSize (colorSquareSize, colorSquareSize);
         colorLabel->setStyleSheet (
             QString ("background-color: %1; border-radius: 3px;")
-                .arg (zoneColors[i].name ()));
+                .arg (zoneColors.at (i).name ()));
 
         // Zone name
         auto *textLabel
             = getQtObjectPtr<QLabel> (QString ("Z%1").arg (i + 1), zoneWidget);
 
         // Power range
-        auto *rangeLabel = getQtObjectPtr<QLabel> (zoneRanges[i], zoneWidget);
+        auto *rangeLabel
+            = getQtObjectPtr<QLabel> (zoneRanges.at (i), zoneWidget);
         rangeLabel->setStyleSheet (R"(
           color: gray;
           margin-left: 4 px;
@@ -251,8 +254,9 @@ public:
                                 "    border-radius: 5px;"
                                 "}");
     auto *welcomeLayout = getQtObjectPtr<QVBoxLayout> (welcomeCard);
-    welcomeLayout->setContentsMargins (14, 14, 14, 14);
-    welcomeLayout->setSpacing (10);
+    welcomeLayout->setContentsMargins (welcomeCardPadding, welcomeCardPadding,
+                                       welcomeCardPadding, welcomeCardPadding);
+    welcomeLayout->setSpacing (welcomeCardSpacing);
 
     // Card heading
     auto *welcomeTitle
@@ -354,22 +358,23 @@ public:
     name->setPlaceholderText (tr ("Workout name"));
     nameLabel->setBuddy (name);
     detailsLayout->addWidget (nameLabel);
-    detailsLayout->addSpacing (20);
+    detailsLayout->addSpacing (labelFieldSpacing);
     detailsLayout->addWidget (name);
-    detailsLayout->addSpacing (25);
+    detailsLayout->addSpacing (fieldSpacing);
 
     auto *notesLabel = getQtObjectPtr<QLabel> (tr ("Workout notes"));
     auto *notes = getQtObjectPtr<QPlainTextEdit> (workoutDetails);
     notes->setPlaceholderText (tr ("Enter workout notes..."));
-    notes->setFixedHeight (notes->fontMetrics ().lineSpacing () * 2
+    notes->setFixedHeight ((notes->fontMetrics ().lineSpacing () * 2)
                            + notes->contentsMargins ().top ()
-                           + notes->contentsMargins ().bottom () + 12);
+                           + notes->contentsMargins ().bottom ()
+                           + notesPadding);
     notesLabel->setBuddy (notes);
     detailsLayout->addWidget (notesLabel);
-    detailsLayout->addSpacing (20);
+    detailsLayout->addSpacing (labelFieldSpacing);
     detailsLayout->addWidget (notes);
-    detailsLayout->addSpacing (25);
-    detailsLayout->setContentsMargins (12, 20, 20, 12);
+    detailsLayout->addSpacing (fieldSpacing);
+    detailsLayout->setContentsMargins (groupBoxMargins);
 
     workoutLayout->addWidget (workoutDetails);
 
@@ -377,9 +382,9 @@ public:
     auto *statistics
         = getQtObjectPtr<QGroupBox> (tr ("Workout Statistics"), workoutFrame);
     auto *statisticsLayout = getQtObjectPtr<QFormLayout> (statistics);
-    statisticsLayout->setContentsMargins (12, 20, 20, 12);
-    statisticsLayout->setHorizontalSpacing (12);
-    statisticsLayout->setVerticalSpacing (30);
+    statisticsLayout->setContentsMargins (groupBoxMargins);
+    statisticsLayout->setHorizontalSpacing (formHorizontalSpacing);
+    statisticsLayout->setVerticalSpacing (statisticsRowSpacing);
 
     auto *duration = getQtObjectPtr<QLabel> (tr ("01:00:00"), statistics);
     auto *tss = getQtObjectPtr<QLabel> (tr ("—"), statistics);
@@ -426,8 +431,8 @@ public:
 
     auto *unitGroup = getQtObjectPtr<QGroupBox> (tr ("Units"), intervalFrame);
     auto *unitLayout = getQtObjectPtr<QFormLayout> (unitGroup);
-    unitLayout->setContentsMargins (12, 20, 20, 12);
-    unitLayout->setVerticalSpacing (25);
+    unitLayout->setContentsMargins (groupBoxMargins);
+    unitLayout->setVerticalSpacing (fieldSpacing);
     auto *unitBox = getQtObjectPtr<QComboBox> (unitGroup);
     m_unitBox = unitBox;
     unitBox->addItem (tr ("Watts"), QVariant::fromValue (std::to_underlying (
@@ -458,17 +463,17 @@ public:
     auto *intensityGroup
         = getQtObjectPtr<QGroupBox> (tr ("Intensity"), intervalFrame);
     auto *intensityLayout = getQtObjectPtr<QFormLayout> (intensityGroup);
-    intensityLayout->setContentsMargins (12, 20, 20, 12);
-    intensityLayout->setVerticalSpacing (25);
+    intensityLayout->setContentsMargins (groupBoxMargins);
+    intensityLayout->setVerticalSpacing (fieldSpacing);
 
     auto *intensityValue = getQtObjectPtr<QSpinBox> (intensityGroup);
     m_intensityValue = intensityValue;
-    intensityValue->setRange (1, 2000);
+    intensityValue->setRange (1, intensityMaxValue);
     intensityValue->setSuffix (" " + unitBox->currentText ());
     QObject::connect (unitBox, &QComboBox::currentTextChanged,
                       [intensityValue, unitBox] (const QString &text)
                         { intensityValue->setSuffix (" " + text); });
-    intensityValue->setValue (100);
+    intensityValue->setValue (defaultIntensity);
     QObject::connect (intensityValue, &QSpinBox::valueChanged, this,
                       &MainWindowUI::onIntensityChanged);
     intensityLayout->addRow (tr ("Intensity"), intensityValue);
@@ -477,12 +482,12 @@ public:
     auto *durationGroup
         = getQtObjectPtr<QGroupBox> (tr ("Duration"), intervalFrame);
     auto *durationLayout = getQtObjectPtr<QFormLayout> (durationGroup);
-    durationLayout->setContentsMargins (12, 20, 20, 12);
-    durationLayout->setVerticalSpacing (25);
+    durationLayout->setContentsMargins (groupBoxMargins);
+    durationLayout->setVerticalSpacing (fieldSpacing);
 
     auto *durationValue = getQtObjectPtr<QSpinBox> (durationGroup);
     m_durationValue = durationValue;
-    durationValue->setRange (1, 3600);
+    durationValue->setRange (1, maxDurationSeconds);
     durationValue->setSuffix (QStringLiteral (" sec"));
     QObject::connect (
         durationUnitBox, &QComboBox::currentIndexChanged,
@@ -490,16 +495,16 @@ public:
           {
             if (index == 0)
               { // Seconds
-                durationValue->setRange (1, 3600);
+                durationValue->setRange (1, maxDurationSeconds);
                 durationValue->setSuffix (QStringLiteral (" sec"));
               }
             else
               { // Minutes
-                durationValue->setRange (1, 60);
+                durationValue->setRange (1, maxDurationMinutes);
                 durationValue->setSuffix (QStringLiteral (" min"));
               }
           });
-    durationValue->setValue (60);
+    durationValue->setValue (defaultDurationSeconds);
     QObject::connect (durationValue, &QSpinBox::valueChanged, this,
                       &MainWindowUI::onDurationChanged);
     durationLayout->addRow (tr ("Duration"), durationValue);
@@ -511,7 +516,7 @@ public:
 
     auto *subIntervalIntensity = getQtObjectPtr<QSpinBox> (subIntervalGroup);
     m_subIntervalIntensity = subIntervalIntensity;
-    subIntervalIntensity->setRange (1, 2000);
+    subIntervalIntensity->setRange (1, intensityMaxValue);
     subIntervalIntensity->setSuffix (" " + unitBox->currentText ());
     QObject::connect (unitBox, &QComboBox::currentTextChanged,
                       [subIntervalIntensity, unitBox] (const QString &text)
@@ -522,7 +527,7 @@ public:
 
     auto *subIntervalDuration = getQtObjectPtr<QSpinBox> (subIntervalGroup);
     m_subIntervalDuration = subIntervalDuration;
-    subIntervalDuration->setRange (1, 3600);
+    subIntervalDuration->setRange (1, maxDurationSeconds);
     subIntervalDuration->setSuffix (QStringLiteral (" sec"));
     subIntervalLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Duration")), 1,
                                   0);
@@ -552,12 +557,14 @@ public:
     auto *repeatLayout = getQtObjectPtr<QGridLayout> (repeatGroup);
 
     auto *repeatDetailLayout = getQtObjectPtr<QFormLayout> ();
-    repeatDetailLayout->setContentsMargins (6, 6, 6, 6);
-    repeatDetailLayout->setVerticalSpacing (10);
+    repeatDetailLayout->setContentsMargins (
+        repeatDetailMargin, repeatDetailMargin, repeatDetailMargin,
+        repeatDetailMargin);
+    repeatDetailLayout->setVerticalSpacing (repeatDetailSpacing);
     auto *repeatBegin = getQtObjectPtr<QComboBox> (repeatGroup);
     auto *repeatEnd = getQtObjectPtr<QComboBox> (repeatGroup);
     auto *repeatTimes = getQtObjectPtr<QSpinBox> (repeatGroup);
-    repeatTimes->setRange (1, 100);
+    repeatTimes->setRange (1, maxRepeatCount);
     repeatDetailLayout->addRow (tr ("Begin"), repeatBegin);
     repeatDetailLayout->addRow (tr ("End"), repeatEnd);
     repeatDetailLayout->addRow (tr ("Times"), repeatTimes);
@@ -1024,19 +1031,42 @@ private:
           }
       )");
   const QMargins layoutMargin{ 16, 12, 16, 16 };
+  // Margins shared by the property-panel group boxes.
+  const QMargins groupBoxMargins{ 12, 20, 20, 12 };
   static const constexpr int minimumFrameWidth{ 270 };
   static const constexpr int layoutSpacing{ 14 };
+  static constexpr int toolBarMargin{ 10 };
+  static constexpr int welcomeCardPadding{ 14 };
+  static constexpr int welcomeCardSpacing{ 10 };
+  static constexpr int zoneRowSpacing{ 6 };
+  static constexpr int zoneItemSpacing{ 5 };
+  static constexpr int colorSquareSize{ 14 };
+  static constexpr int labelFieldSpacing{ 20 };
+  static constexpr int fieldSpacing{ 25 };
+  static constexpr int formHorizontalSpacing{ 12 };
+  static constexpr int statisticsRowSpacing{ 30 };
+  static constexpr int repeatDetailMargin{ 6 };
+  static constexpr int repeatDetailSpacing{ 10 };
+  // Extra height slack so the notes editor shows two full text lines.
+  static constexpr int notesPadding{ 12 };
+  static constexpr int leftPanelWidth{ 260 };
+  static constexpr int centerPanelWidth{ 900 };
+  static constexpr int rightPanelWidth{ 310 };
+  static constexpr int intensityMaxValue{ 2000 };
+  static constexpr int maxDurationSeconds{ 3600 };
+  static constexpr int maxDurationMinutes{ 60 };
+  static constexpr int maxRepeatCount{ 100 };
   const QFont titleFont{ "Adwaita sans", 14, QFont::DemiBold };
 
   QFont title;
   QMenuBar *m_menu;
   QToolBar *m_toolBar;
-  QMenu *m_fileMenu;
+  QMenu *m_fileMenu{ nullptr };
   QSplitter *m_splitter;
-  WorkoutModel *m_workoutTreeModel;
-  WorkoutView *m_workoutView;
-  QTreeView *m_treeView;
-  QGraphicsScene *m_scene;
+  WorkoutModel *m_workoutTreeModel{ nullptr };
+  WorkoutView *m_workoutView{ nullptr };
+  QTreeView *m_treeView{ nullptr };
+  QGraphicsScene *m_scene{ nullptr };
   Workout m_workout;
   QString m_fileName;
 

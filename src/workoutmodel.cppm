@@ -11,7 +11,8 @@ export class WorkoutModel : public QStandardItemModel
 {
 
 public:
-  explicit WorkoutModel (const Workout *workout, QList<QColor> zoneColors,
+  explicit WorkoutModel (const Workout *workout,
+                         const QList<QColor> &zoneColors,
                          QObject *parent = nullptr)
       : QStandardItemModel (parent), m_workout (workout),
         m_zoneColors (zoneColors)
@@ -29,7 +30,7 @@ public:
 
   const Interval *getInterval (const QStandardItem *item) const
   {
-    if (!item)
+    if (item == nullptr)
       {
         return nullptr;
       }
@@ -95,8 +96,6 @@ public:
     onDataChanged ();
   }
 
-  Signal<NodeType> typeChanged;
-
   void onDataChanged ()
   {
     // clear() re-emits dataChanged; the guard stops the re-entrant rebuild.
@@ -137,14 +136,14 @@ private:
 
     auto setRowHeight = [] (QStandardItem *item)
       {
-        QSize rowHeight;
-        rowHeight.setHeight (30);
-        item->setData (rowHeight, Qt::SizeHintRole);
+        QSize rowSize;
+        rowSize.setHeight (rowHeight);
+        item->setData (rowSize, Qt::SizeHintRole);
       };
 
     // Get Interval color
     const Interval *interval = resolveInterval (path);
-    if (!interval)
+    if (interval == nullptr)
       {
         return;
       }
@@ -180,7 +179,7 @@ private:
 
     // Add repeats
     const auto &repeats{ interval->getRepeats () };
-    if (repeats.size () > 0)
+    if (!repeats.empty ())
       {
         for (const auto &repeat : repeats)
           {
@@ -234,14 +233,19 @@ private:
   }
 
 private:
-  enum class Roles
+  enum class Roles : std::uint16_t
   {
     NodeRole = Qt::UserRole + 1,
     PathRole = Qt::UserRole + 2,
   };
 
+  // Tree row height in pixels (SizeHintRole).
+  static constexpr int rowHeight{ 30 };
+
   // Non owning
   const Workout *m_workout;
   QList<QColor> m_zoneColors;
   bool m_rebuilding{ false };
+  // Planned hook for wiring model changes to the UI (see TODO.md).
+  Signal<NodeType> typeChanged;
 };
