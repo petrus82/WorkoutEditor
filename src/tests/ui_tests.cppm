@@ -10,6 +10,7 @@ import workoutcommon;
 import workoutlib;
 import interval;
 import signal;
+import qobjectptr;
 
 namespace
 {
@@ -219,26 +220,25 @@ export void registerUiTests ()
   // orphaned — it is never deleted with the window. The parent assertion
   // catches that in any build; the construct-and-destroy path additionally
   // lets LSan flag the leak in sanitizer builds.
-  registry.add (
-      "model.parentForwarding",
-      [] (testing::FailureCollector &checks)
-        {
-          auto workout{ buildDemoWorkout () };
-          QMainWindow window;
-          auto *model
-              = new WorkoutModel (&workout, Colors::zoneColors, &window);
-          checks.checkTrue (model->parent () == &window,
-                            "model is parented to the given QObject");
+  registry.add ("model.parentForwarding",
+                [] (testing::FailureCollector &checks)
+                  {
+                    auto workout{ buildDemoWorkout () };
+                    QMainWindow window;
+                    auto *model = getQtObjectPtr<WorkoutModel> (
+                        &workout, Colors::zoneColors, &window);
+                    checks.checkTrue (
+                        model->parent () == &window,
+                        "model is parented to the given QObject");
 
-          // Window owns the widget.
-          // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-          auto *tree = new QTreeView (&window);
-          tree->setModel (model);
-          checks.checkTrue (tree != nullptr, "tree view created");
+                    auto *tree = getQtObjectPtr<QTreeView> (&window);
+                    tree->setModel (model);
+                    checks.checkTrue (tree != nullptr, "tree view created");
 
-          // window, model and tree are destroyed at scope end; the
-          // model must be freed with the window (no leak under LSan).
-        });
+                    // window, model and tree are destroyed at scope end; the
+                    // model must be freed with the window (no leak under
+                    // LSan).
+                  });
 
   // ---- Test 1: model tree structure ----
   registry.add (
@@ -749,8 +749,8 @@ export void registerUiTests ()
           model.appendRow (new QStandardItem ("row"));
           int survivingCalls{ 0 };
           // Raw receiver by design: deleted below to verify Qt
-          // auto-disconnect. NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-          auto *deletedReceiver{ new QObject };
+          // auto-disconnect.
+          auto *deletedReceiver{ getQtObjectPtr<QObject> () };
           QObject::connect (&model, &QStandardItemModel::dataChanged,
                             deletedReceiver,
                             [] (const QModelIndex &, const QModelIndex) {});

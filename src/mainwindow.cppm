@@ -5,6 +5,7 @@ import workoutlib;
 import workoutmodel;
 import workoutcommon;
 import workoutview;
+import qobjectptr;
 
 using namespace Qt::StringLiterals;
 using namespace QColorConstants;
@@ -17,22 +18,17 @@ export class MainWindowUI : public QMainWindow
 
 public:
   explicit MainWindowUI ()
-      : m_menu (new QMenuBar (this)), m_toolBar (new QToolBar (this)),
+      : m_menu (getQtObjectPtr<QMenuBar> (this)),
+        m_toolBar (getQtObjectPtr<QToolBar> (this)),
         m_workout (std::make_unique<Workouts::Workout> ("My workout",
                                                         "My workout notes."))
   {
     addMenues ();
     setWindowState (Qt::WindowMaximized);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    QWidget *center = new QWidget ();
+    QWidget *center = getQtObjectPtr<QWidget> ();
     this->setCentralWidget (center);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    QHBoxLayout *centralLayout = new QHBoxLayout (center);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    m_splitter = new QSplitter ();
+    QHBoxLayout *centralLayout = getQtObjectPtr<QHBoxLayout> (center);
+    m_splitter = getQtObjectPtr<QSplitter> ();
     centralLayout->addWidget (m_splitter);
 
     createLeftPanel ();
@@ -59,38 +55,38 @@ public:
   {
     m_fileMenu = menuBar ()->addMenu (QObject::tr ("&Files"));
 
-    QAction *newAction = new QAction (
+    QAction *newAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentNew)), "&New",
         m_menu);
-    QAction *openAction = new QAction (
+    QAction *openAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentOpen)), "&Open...",
         m_menu);
     QObject::connect (openAction, &QAction::triggered, this,
                       &MainWindowUI::openFile);
-    QAction *saveAction = new QAction (
+    QAction *saveAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentSave)), "&Save",
         m_menu);
     QObject::connect (saveAction, &QAction::triggered, this,
                       &MainWindowUI::saveFile);
-    QAction *saveAsAction = new QAction (
+    QAction *saveAsAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentSaveAs)),
         "Save &as...", m_menu);
     QObject::connect (saveAsAction, &QAction::triggered, this,
                       &MainWindowUI::saveFileAs);
-    QAction *quitAction = new QAction (
+    QAction *quitAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::ApplicationExit)), "&Quit",
         m_menu);
 
     // Editing actions: the top-level interval add/remove pair lives in the
     // toolbar. Remove is disabled until a top-level interval is selected.
-    QAction *addIntervalAction
-        = new QAction (QIcon (QIcon::fromTheme (QIcon::ThemeIcon::ListAdd)),
-                       "&Add Interval", this);
+    QAction *addIntervalAction = getQtObjectPtr<QAction> (
+        QIcon (QIcon::fromTheme (QIcon::ThemeIcon::ListAdd)), "&Add Interval",
+        this);
     QObject::connect (addIntervalAction, &QAction::triggered, this,
                       &MainWindowUI::addTopLevelIntervalAction);
-    QAction *removeIntervalAction
-        = new QAction (QIcon (QIcon::fromTheme (QIcon::ThemeIcon::ListRemove)),
-                       "&Remove Interval", this);
+    QAction *removeIntervalAction = getQtObjectPtr<QAction> (
+        QIcon (QIcon::fromTheme (QIcon::ThemeIcon::ListRemove)),
+        "&Remove Interval", this);
     removeIntervalAction->setEnabled (false);
     QObject::connect (removeIntervalAction, &QAction::triggered, this,
                       &MainWindowUI::removeTopLevelIntervalAction);
@@ -122,27 +118,20 @@ public:
 
   void createLeftPanel ()
   {
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *leftFrame = new QFrame ();
+    auto *leftFrame = getQtObjectPtr<QFrame> ();
     leftFrame->setFrameShape (QFrame::NoFrame);
     leftFrame->setMinimumWidth (minimumFrameWidth);
     leftFrame->setStyleSheet (frameStyleSheet);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *leftLayout = new QVBoxLayout (leftFrame);
+    auto *leftLayout = getQtObjectPtr<QVBoxLayout> (leftFrame);
     leftLayout->setContentsMargins (layoutMargin);
     leftLayout->setSpacing (layoutSpacing);
-    auto *leftLabel = new QLabel (tr ("Workout"));
+    auto *leftLabel = getQtObjectPtr<QLabel> (tr ("Workout"));
     leftLabel->setFont (titleFont);
     leftLayout->addWidget (leftLabel);
 
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    m_treeView = new QTreeView (leftFrame);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    m_workoutTreeModel = new WorkoutModel (m_workout.get (), zoneColors, this);
+    m_treeView = getQtObjectPtr<QTreeView> (leftFrame);
+    m_workoutTreeModel
+        = getQtObjectPtr<WorkoutModel> (m_workout.get (), zoneColors, this);
     m_treeView->setModel (m_workoutTreeModel);
     m_treeView->setHeaderHidden (true);
     m_treeView->setUniformRowHeights (true);
@@ -154,31 +143,21 @@ public:
 
   void createCenterPanel ()
   {
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *centerPanel = new QWidget (m_splitter);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *centerLayout = new QVBoxLayout (centerPanel);
+    auto *centerPanel = getQtObjectPtr<QWidget> (m_splitter);
+    auto *centerLayout = getQtObjectPtr<QVBoxLayout> (centerPanel);
     centerLayout->setContentsMargins (layoutMargin);
     centerLayout->setSpacing (layoutSpacing);
 
     // Top row: power zone labels
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *topFrame = new QFrame (centerPanel);
+    auto *topFrame = getQtObjectPtr<QFrame> (centerPanel);
     topFrame->setFrameShape (QFrame::NoFrame);
 
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *topLayout = new QHBoxLayout (topFrame);
+    auto *topLayout = getQtObjectPtr<QHBoxLayout> (topFrame);
     topLayout->setContentsMargins (0, 0, 0, 0);
     topLayout->setSpacing (6);
 
-    auto *ftpLabel = new QLabel ("FTP: ");
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    m_ftpSpinBox = new QSpinBox ();
+    auto *ftpLabel = getQtObjectPtr<QLabel> ("FTP: ");
+    m_ftpSpinBox = getQtObjectPtr<QSpinBox> ();
     m_ftpSpinBox->setSuffix (tr (" watts"));
     m_ftpSpinBox->setRange (ftpMinWatts, ftpMaxWatts);
     m_ftpSpinBox->setValue (static_cast<int> (m_workout->getFtp ()));
@@ -198,31 +177,24 @@ public:
     topLayout->addStretch (1);
     for (int i = 0; i < zoneColors.size (); ++i)
       {
-        // Qt parent or layout owns the widget.
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        auto *zoneWidget = new QWidget (topFrame);
-        // Qt parent or layout owns the widget.
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        auto *zoneLayout = new QHBoxLayout (zoneWidget);
+        auto *zoneWidget = getQtObjectPtr<QWidget> (topFrame);
+        auto *zoneLayout = getQtObjectPtr<QHBoxLayout> (zoneWidget);
         zoneLayout->setContentsMargins (0, 0, 0, 0);
         zoneLayout->setSpacing (5);
 
         // Colored square
-        // Qt parent or layout owns the widget.
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        auto *colorLabel = new QLabel (zoneWidget);
+        auto *colorLabel = getQtObjectPtr<QLabel> (zoneWidget);
         colorLabel->setFixedSize (14, 14);
         colorLabel->setStyleSheet (
             QString ("background-color: %1; border-radius: 3px;")
                 .arg (zoneColors[i].name ()));
 
         // Zone name
-        auto *textLabel = new QLabel (QString ("Z%1").arg (i + 1), zoneWidget);
+        auto *textLabel
+            = getQtObjectPtr<QLabel> (QString ("Z%1").arg (i + 1), zoneWidget);
 
         // Power range
-        // Qt parent or layout owns the widget.
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        auto *rangeLabel = new QLabel (zoneRanges[i], zoneWidget);
+        auto *rangeLabel = getQtObjectPtr<QLabel> (zoneRanges[i], zoneWidget);
         rangeLabel->setStyleSheet (R"(
           color: gray;
           margin-left: 4 px;
@@ -238,9 +210,8 @@ public:
     centerLayout->addWidget (topFrame, 0);
 
     // Workout graphics
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    m_workoutView = new WorkoutView (m_workout.get (), centerPanel);
+    m_workoutView
+        = getQtObjectPtr<WorkoutView> (m_workout.get (), centerPanel);
     centerLayout->addWidget (m_workoutView, 1);
 
     // Add the entire center panel to the splitter
@@ -249,37 +220,29 @@ public:
 
   QFrame *initialView ()
   {
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *initialFrame = new QFrame ();
+    auto *initialFrame = getQtObjectPtr<QFrame> ();
     initialFrame->setFrameShape (QFrame::NoFrame);
 
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *initialLayout = new QVBoxLayout (initialFrame);
+    auto *initialLayout = getQtObjectPtr<QVBoxLayout> (initialFrame);
     initialLayout->setContentsMargins (layoutMargin);
     initialLayout->setSpacing (layoutSpacing);
 
     // Header
-    auto *initialLabel = new QLabel (tr ("Workout Editor"));
+    auto *initialLabel = getQtObjectPtr<QLabel> (tr ("Workout Editor"));
     initialLabel->setObjectName ("panelTitle");
     initialLabel->setFont (titleFont);
 
     initialLayout->addWidget (initialLabel);
 
     // Separator
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *separator = new QFrame ();
+    auto *separator = getQtObjectPtr<QFrame> ();
     separator->setFrameShape (QFrame::HLine);
     separator->setFrameShadow (QFrame::Sunken);
 
     initialLayout->addWidget (separator);
 
     // Welcome card
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *welcomeCard = new QFrame ();
+    auto *welcomeCard = getQtObjectPtr<QFrame> ();
     welcomeCard->setObjectName ("welcomeCard");
     welcomeCard->setFrameShape (QFrame::StyledPanel);
     welcomeCard->setStyleSheet ("QFrame#welcomeCard {"
@@ -287,14 +250,13 @@ public:
                                 "    border: 1px solid palette(mid);"
                                 "    border-radius: 5px;"
                                 "}");
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *welcomeLayout = new QVBoxLayout (welcomeCard);
+    auto *welcomeLayout = getQtObjectPtr<QVBoxLayout> (welcomeCard);
     welcomeLayout->setContentsMargins (14, 14, 14, 14);
     welcomeLayout->setSpacing (10);
 
     // Card heading
-    auto *welcomeTitle = new QLabel (tr ("Create a 4 x 12 30/30 workout"));
+    auto *welcomeTitle
+        = getQtObjectPtr<QLabel> (tr ("Create a 4 x 12 30/30 workout"));
 
     QFont headingFont = welcomeTitle->font ();
     headingFont.setWeight (QFont::DemiBold);
@@ -304,8 +266,8 @@ public:
     welcomeLayout->addWidget (welcomeTitle);
 
     // Introduction
-    auto *introLabel
-        = new QLabel (tr ("Follow these steps to build your first workout:"));
+    auto *introLabel = getQtObjectPtr<QLabel> (
+        tr ("Follow these steps to build your first workout:"));
 
     introLabel->setWordWrap (true);
     introLabel->setStyleSheet ("color: gray;");
@@ -313,7 +275,7 @@ public:
     welcomeLayout->addWidget (introLabel);
 
     // Instructions
-    auto *instructions = new QLabel (tr (
+    auto *instructions = getQtObjectPtr<QLabel> (tr (
         "<ol>"
         "<li><span style=\"font-weight: 600\">Add a warmup "
         "interval</span><br></li>"
@@ -361,44 +323,34 @@ public:
 
   QFrame *workoutPanel ()
   {
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *workoutFrame = new QFrame ();
+    auto *workoutFrame = getQtObjectPtr<QFrame> ();
     workoutFrame->setObjectName ("workoutPropertiesPanel");
     workoutFrame->setFrameShape (QFrame::NoFrame);
     workoutFrame->setMinimumWidth (minimumFrameWidth);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *workoutLayout = new QVBoxLayout (workoutFrame);
+    auto *workoutLayout = getQtObjectPtr<QVBoxLayout> (workoutFrame);
     workoutLayout->setContentsMargins (layoutMargin);
     workoutLayout->setSpacing (layoutSpacing);
 
     // Header
-    auto *rightLabel = new QLabel (tr ("Workout Properties"));
+    auto *rightLabel = getQtObjectPtr<QLabel> (tr ("Workout Properties"));
     rightLabel->setObjectName ("panelTitle");
     rightLabel->setFont (titleFont);
 
     workoutLayout->addWidget (rightLabel);
 
     // Horizontal separator
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *separator = new QFrame (workoutFrame);
+    auto *separator = getQtObjectPtr<QFrame> (workoutFrame);
     separator->setFrameShape (QFrame::HLine);
     separator->setFrameShadow (QFrame::Sunken);
     workoutLayout->addWidget (separator);
 
     // Workout details
     auto *workoutDetails
-        = new QGroupBox (tr ("Workout Details"), workoutFrame);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *detailsLayout = new QVBoxLayout (workoutDetails);
+        = getQtObjectPtr<QGroupBox> (tr ("Workout Details"), workoutFrame);
+    auto *detailsLayout = getQtObjectPtr<QVBoxLayout> (workoutDetails);
 
-    auto *nameLabel = new QLabel (tr ("Workout name"));
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *name = new QLineEdit ();
+    auto *nameLabel = getQtObjectPtr<QLabel> (tr ("Workout name"));
+    auto *name = getQtObjectPtr<QLineEdit> ();
     name->setPlaceholderText (tr ("Workout name"));
     nameLabel->setBuddy (name);
     detailsLayout->addWidget (nameLabel);
@@ -406,10 +358,8 @@ public:
     detailsLayout->addWidget (name);
     detailsLayout->addSpacing (25);
 
-    auto *notesLabel = new QLabel (tr ("Workout notes"));
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *notes = new QPlainTextEdit (workoutDetails);
+    auto *notesLabel = getQtObjectPtr<QLabel> (tr ("Workout notes"));
+    auto *notes = getQtObjectPtr<QPlainTextEdit> (workoutDetails);
     notes->setPlaceholderText (tr ("Enter workout notes..."));
     notes->setFixedHeight (notes->fontMetrics ().lineSpacing () * 2
                            + notes->contentsMargins ().top ()
@@ -424,19 +374,18 @@ public:
     workoutLayout->addWidget (workoutDetails);
 
     // Workout statistics
-    auto *statistics = new QGroupBox (tr ("Workout Statistics"), workoutFrame);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *statisticsLayout = new QFormLayout (statistics);
+    auto *statistics
+        = getQtObjectPtr<QGroupBox> (tr ("Workout Statistics"), workoutFrame);
+    auto *statisticsLayout = getQtObjectPtr<QFormLayout> (statistics);
     statisticsLayout->setContentsMargins (12, 20, 20, 12);
     statisticsLayout->setHorizontalSpacing (12);
     statisticsLayout->setVerticalSpacing (30);
 
-    auto *duration = new QLabel (tr ("01:00:00"), statistics);
-    auto *tss = new QLabel (tr ("—"), statistics);
-    auto *intensityFactor = new QLabel (tr ("—"), statistics);
-    auto *averagePower = new QLabel (tr ("—"), statistics);
-    auto *maximumPower = new QLabel (tr ("—"), statistics);
+    auto *duration = getQtObjectPtr<QLabel> (tr ("01:00:00"), statistics);
+    auto *tss = getQtObjectPtr<QLabel> (tr ("—"), statistics);
+    auto *intensityFactor = getQtObjectPtr<QLabel> (tr ("—"), statistics);
+    auto *averagePower = getQtObjectPtr<QLabel> (tr ("—"), statistics);
+    auto *maximumPower = getQtObjectPtr<QLabel> (tr ("—"), statistics);
 
     statisticsLayout->addRow (tr ("Total duration"), duration);
     statisticsLayout->addRow (tr ("TSS"), tss);
@@ -454,42 +403,32 @@ public:
 
   QFrame *intervalPanel ()
   {
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *intervalFrame = new QFrame ();
+    auto *intervalFrame = getQtObjectPtr<QFrame> ();
     intervalFrame->setObjectName ("intervalPropertiesPanel");
     intervalFrame->setFrameShape (QFrame::NoFrame);
     intervalFrame->setMinimumWidth (minimumFrameWidth);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *intervalLayout = new QVBoxLayout (intervalFrame);
+    auto *intervalLayout = getQtObjectPtr<QVBoxLayout> (intervalFrame);
     intervalLayout->setContentsMargins (layoutMargin);
     intervalLayout->setSpacing (layoutSpacing);
 
     // Header
-    auto *rightLabel = new QLabel (tr ("Interval Properties"));
+    auto *rightLabel = getQtObjectPtr<QLabel> (tr ("Interval Properties"));
     rightLabel->setObjectName ("panelTitle");
     rightLabel->setFont (titleFont);
 
     intervalLayout->addWidget (rightLabel);
 
     // Horizontal separator
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *separator = new QFrame (intervalFrame);
+    auto *separator = getQtObjectPtr<QFrame> (intervalFrame);
     separator->setFrameShape (QFrame::HLine);
     separator->setFrameShadow (QFrame::Sunken);
     intervalLayout->addWidget (separator);
 
-    auto *unitGroup = new QGroupBox (tr ("Units"), intervalFrame);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *unitLayout = new QFormLayout (unitGroup);
+    auto *unitGroup = getQtObjectPtr<QGroupBox> (tr ("Units"), intervalFrame);
+    auto *unitLayout = getQtObjectPtr<QFormLayout> (unitGroup);
     unitLayout->setContentsMargins (12, 20, 20, 12);
     unitLayout->setVerticalSpacing (25);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *unitBox = new QComboBox (unitGroup);
+    auto *unitBox = getQtObjectPtr<QComboBox> (unitGroup);
     m_unitBox = unitBox;
     unitBox->addItem (tr ("Watts"), QVariant::fromValue (std::to_underlying (
                                         Workouts::IntensityUnit::Watts)));
@@ -509,25 +448,20 @@ public:
                       QVariant::fromValue (std::to_underlying (
                           Workouts::IntensityUnit::HeartRateZone)));
     unitLayout->addRow (tr ("Intensity"), unitBox);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *durationUnitBox = new QComboBox (unitGroup);
+    auto *durationUnitBox = getQtObjectPtr<QComboBox> (unitGroup);
     m_durationUnitBox = durationUnitBox;
     durationUnitBox->addItem (tr ("Seconds"), 0);
     durationUnitBox->addItem (tr ("Minutes"), 1);
     unitLayout->addRow (tr ("Duration"), durationUnitBox);
     intervalLayout->addWidget (unitGroup);
 
-    auto *intensityGroup = new QGroupBox (tr ("Intensity"), intervalFrame);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *intensityLayout = new QFormLayout (intensityGroup);
+    auto *intensityGroup
+        = getQtObjectPtr<QGroupBox> (tr ("Intensity"), intervalFrame);
+    auto *intensityLayout = getQtObjectPtr<QFormLayout> (intensityGroup);
     intensityLayout->setContentsMargins (12, 20, 20, 12);
     intensityLayout->setVerticalSpacing (25);
 
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *intensityValue = new QSpinBox (intensityGroup);
+    auto *intensityValue = getQtObjectPtr<QSpinBox> (intensityGroup);
     m_intensityValue = intensityValue;
     intensityValue->setRange (1, 2000);
     intensityValue->setSuffix (" " + unitBox->currentText ());
@@ -540,16 +474,13 @@ public:
     intensityLayout->addRow (tr ("Intensity"), intensityValue);
     intervalLayout->addWidget (intensityGroup);
 
-    auto *durationGroup = new QGroupBox (tr ("Duration"), intervalFrame);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *durationLayout = new QFormLayout (durationGroup);
+    auto *durationGroup
+        = getQtObjectPtr<QGroupBox> (tr ("Duration"), intervalFrame);
+    auto *durationLayout = getQtObjectPtr<QFormLayout> (durationGroup);
     durationLayout->setContentsMargins (12, 20, 20, 12);
     durationLayout->setVerticalSpacing (25);
 
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *durationValue = new QSpinBox (durationGroup);
+    auto *durationValue = getQtObjectPtr<QSpinBox> (durationGroup);
     m_durationValue = durationValue;
     durationValue->setRange (1, 3600);
     durationValue->setSuffix (QStringLiteral (" sec"));
@@ -575,93 +506,71 @@ public:
     intervalLayout->addWidget (durationGroup);
 
     auto *subIntervalGroup
-        = new QGroupBox (tr ("Sub-intervals"), intervalFrame);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *subIntervalLayout = new QGridLayout (subIntervalGroup);
+        = getQtObjectPtr<QGroupBox> (tr ("Sub-intervals"), intervalFrame);
+    auto *subIntervalLayout = getQtObjectPtr<QGridLayout> (subIntervalGroup);
 
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *subIntervalIntensity = new QSpinBox (subIntervalGroup);
+    auto *subIntervalIntensity = getQtObjectPtr<QSpinBox> (subIntervalGroup);
     m_subIntervalIntensity = subIntervalIntensity;
     subIntervalIntensity->setRange (1, 2000);
     subIntervalIntensity->setSuffix (" " + unitBox->currentText ());
     QObject::connect (unitBox, &QComboBox::currentTextChanged,
                       [subIntervalIntensity, unitBox] (const QString &text)
                         { subIntervalIntensity->setSuffix (" " + text); });
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    subIntervalLayout->addWidget (new QLabel (tr ("Intensity")), 0, 0);
+    subIntervalLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Intensity")), 0,
+                                  0);
     subIntervalLayout->addWidget (subIntervalIntensity, 0, 1);
 
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *subIntervalDuration = new QSpinBox (subIntervalGroup);
+    auto *subIntervalDuration = getQtObjectPtr<QSpinBox> (subIntervalGroup);
     m_subIntervalDuration = subIntervalDuration;
     subIntervalDuration->setRange (1, 3600);
     subIntervalDuration->setSuffix (QStringLiteral (" sec"));
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    subIntervalLayout->addWidget (new QLabel (tr ("Duration")), 1, 0);
+    subIntervalLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Duration")), 1,
+                                  0);
     subIntervalLayout->addWidget (subIntervalDuration, 1, 1);
 
     auto *addSubIntervalButton
-        = new QPushButton (tr ("&Add"), subIntervalGroup);
+        = getQtObjectPtr<QPushButton> (tr ("&Add"), subIntervalGroup);
     m_addSubIntervalButton = addSubIntervalButton;
     QObject::connect (addSubIntervalButton, &QPushButton::clicked, this,
                       &MainWindowUI::addSubIntervalAction);
     subIntervalLayout->addWidget (addSubIntervalButton, 2, 0);
     auto *removeSubIntervalButton
-        = new QPushButton (tr ("&Remove"), subIntervalGroup);
+        = getQtObjectPtr<QPushButton> (tr ("&Remove"), subIntervalGroup);
     m_removeSubIntervalButton = removeSubIntervalButton;
     removeSubIntervalButton->setEnabled (false);
     QObject::connect (removeSubIntervalButton, &QPushButton::clicked, this,
                       &MainWindowUI::removeSubIntervalAction);
     subIntervalLayout->addWidget (removeSubIntervalButton, 2, 1);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *subIntervalList = new QListView (subIntervalGroup);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    subIntervalList->setModel (new QStandardItemModel (subIntervalList));
+    auto *subIntervalList = getQtObjectPtr<QListView> (subIntervalGroup);
+    subIntervalList->setModel (
+        getQtObjectPtr<QStandardItemModel> (subIntervalList));
     subIntervalLayout->addWidget (subIntervalList, 3, 0, 1, 2);
     intervalLayout->addWidget (subIntervalGroup);
 
-    auto *repeatGroup = new QGroupBox (tr ("Repeats"), intervalFrame);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *repeatLayout = new QGridLayout (repeatGroup);
+    auto *repeatGroup
+        = getQtObjectPtr<QGroupBox> (tr ("Repeats"), intervalFrame);
+    auto *repeatLayout = getQtObjectPtr<QGridLayout> (repeatGroup);
 
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *repeatDetailLayout = new QFormLayout ();
+    auto *repeatDetailLayout = getQtObjectPtr<QFormLayout> ();
     repeatDetailLayout->setContentsMargins (6, 6, 6, 6);
     repeatDetailLayout->setVerticalSpacing (10);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *repeatBegin = new QComboBox (repeatGroup);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *repeatEnd = new QComboBox (repeatGroup);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *repeatTimes = new QSpinBox (repeatGroup);
+    auto *repeatBegin = getQtObjectPtr<QComboBox> (repeatGroup);
+    auto *repeatEnd = getQtObjectPtr<QComboBox> (repeatGroup);
+    auto *repeatTimes = getQtObjectPtr<QSpinBox> (repeatGroup);
     repeatTimes->setRange (1, 100);
     repeatDetailLayout->addRow (tr ("Begin"), repeatBegin);
     repeatDetailLayout->addRow (tr ("End"), repeatEnd);
     repeatDetailLayout->addRow (tr ("Times"), repeatTimes);
     repeatLayout->addLayout (repeatDetailLayout, 0, 0, 1, 0);
-    auto *addRepeatButton = new QPushButton (tr ("&Add"), repeatGroup);
+    auto *addRepeatButton
+        = getQtObjectPtr<QPushButton> (tr ("&Add"), repeatGroup);
     repeatLayout->addWidget (addRepeatButton, 1, 0);
-    auto *removeRepeatButton = new QPushButton (tr ("&Remove"), repeatGroup);
+    auto *removeRepeatButton
+        = getQtObjectPtr<QPushButton> (tr ("&Remove"), repeatGroup);
     removeRepeatButton->setEnabled (false);
     repeatLayout->addWidget (removeRepeatButton, 1, 1);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    auto *repeatList = new QListView (repeatGroup);
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    repeatList->setModel (new QStandardItemModel (repeatList));
+    auto *repeatList = getQtObjectPtr<QListView> (repeatGroup);
+    repeatList->setModel (getQtObjectPtr<QStandardItemModel> (repeatList));
     repeatLayout->addWidget (repeatList, 2, 0, 1, 2);
     intervalLayout->addWidget (repeatGroup);
 
@@ -672,9 +581,7 @@ public:
   }
   void createRightPanel ()
   {
-    // Qt parent or layout owns the widget.
-    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-    m_rightPanelStack = new QStackedWidget (m_splitter);
+    m_rightPanelStack = getQtObjectPtr<QStackedWidget> (m_splitter);
     m_rightPanelStack->addWidget (initialView ());
     m_rightPanelStack->addWidget (workoutPanel ());
     m_rightPanelStack->addWidget (intervalPanel ());

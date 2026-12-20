@@ -36,7 +36,7 @@
 - [ ] Fix `CMakeLists.txt` install rule: `install(TARGETS ${LIBRARY_NAME} ...)` — `LIBRARY_NAME` is undefined. Remove or define it.
 - [ ] Update template metadata/README (project description, homepage URL, setup instructions).
 - [x] Verify `coverage_target` works with Clang (`ninja -C build coverage_target`). — runs both test binaries fresh, merges, exports lcov for both; all artifacts land in the build dir.
-- [ ] Resolve the remaining **pre-existing** clang-tidy warnings (deferred by decision; none were introduced by the test/sanitizer work): workoutview 74, mainwindow 65, workoutcommon 24, workoutmodel 7 — 170 total. (`cppcoreguidelines-owning-memory` is already handled: justified `NOLINTNEXTLINE` at all 58 Qt parent-ownership sites.)
+- [ ] Resolve the remaining **pre-existing** clang-tidy warnings (deferred by decision; none were introduced by the test/sanitizer work): workoutview 74, mainwindow 65, workoutcommon 24, workoutmodel 7 — 170 total. (`cppcoreguidelines-owning-memory` is fully consolidated: every raw `new` of a QObject subclass now goes through `getQtObjectPtr` in the new `qobjectptr` module, which holds the single justified suppression; 56 of the 58 per-site NOLINTs are gone, leaving two in `ui_tests.cppm` — a non-QObject `QStandardItem` adopted by its model, and the deliberate `delete` in the receiver-lifetime test.)
 - [ ] Populate or remove empty `testfiles/` and `.vscode/`.
 - [ ] Decide on mockups/Python tooling (`workout_editor_mockup.py`, `extract_uuid.py`, PNG) — keep, move, or remove.
 - [x] Consider removing `default.profraw` from the repo / gitignore it. — untracked, deleted, `*.profraw`/`*.profdata` ignored; all profile writes go to the build dir.
