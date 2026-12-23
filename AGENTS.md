@@ -1,19 +1,19 @@
 # AGENTS.md
 
-Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. Single executable (`workouteditor`) plus one gtest binary (`Tests`).
+Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. One executable (`workouteditor`) plus two test binaries: `Tests` (gtest) and `UiTests` (custom macro-free registry, no gtest).
 
 ## Build & test
 
 - Configure: `cmake --preset "Clang Debug Build"` (or `"GCC Debug Build"`) — writes to `build/`.
 - Build: `ninja -C build`
-- Run tests: `./build/Tests` (ctest target is `LibraryTests`; `ctest -R LibraryTests` in `build/`)
-- Single test: `./build/Tests --gtest_filter=WorkoutViewTests.CalculateBlockEnds`
+- Run tests: `./build/Tests` and `./build/UiTests -platform offscreen` (UiTests needs offscreen for headless runs). ctest targets: `LibraryTests` (Tests) and `UiTests` — `ctest -R LibraryTests` / `ctest -R UiTests` in `build/`.
+- Single test: gtest uses `./build/Tests --gtest_filter=WorkoutViewTests.CalculateBlockEnds`; UiTests uses positional substring filters, e.g. `./build/UiTests -platform offscreen intensityUnitConversion`.
 
 ## Modules & code layout
 
-- All C++ lives in C++ module units (`src/*.cppm`); `src/main.cpp` is the only non-module TU. Entry point: `MainWindowUI` in `src/mainwindow.cppm`.
-- Modules: `mainwindow`, `workoutmodel`, `workoutview`, `workoutcommon`.
-- Tests reach into private members via `friend class WorkoutViewTests;` declarations in the module under test — test classes must keep these exact names.
+- App C++ lives in C++ module units (`src/*.cppm`); `src/main.cpp` is the app's only non-module TU. Entry point: `MainWindowUI` in `src/mainwindow.cppm`. The test binaries have their own non-module entry points (`src/tests/main_tests.cpp`, `src/tests/ui_tests_main.cpp`) and module units under `src/tests/`.
+- Modules: `mainwindow`, `workoutmodel`, `workoutview`, `workoutcommon`, `qobjectptr`, `Qt` (`src/qtadapter.cppm`), `signal`; test modules `testregistry` and `ui_tests`.
+- Tests reach into private members via `friend class` declarations in the module under test — `WorkoutViewTests` (in `workoutview`) and `MainWindowUITests` (in `mainwindow`). Test classes must keep these exact names.
 
 ## External dependencies
 
@@ -30,5 +30,5 @@ Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. Single
 
 ## Coverage
 
-- Clang-only: `Tests` is built with `-fprofile-instr-generate -fcoverage-mapping`.
-- Coverage data: build the custom target `coverage_target` (`ninja -C build coverage_target`) — it runs tests with `LLVM_PROFILE_FILE=default.profraw`, merges with `llvm-profdata`, and exports `lcov.info` via `llvm-cov` in `build/`. `ctest`'s `LibraryTests` depends on this target.
+- Clang-only (and not in sanitizer builds): `Tests` and `UiTests` are built with `-fprofile-instr-generate -fcoverage-mapping`.
+- Coverage data: build the custom target `coverage_target` (`ninja -C build coverage_target`) — it runs both test binaries (profile files `default.profraw` for Tests, `ui_tests.profraw` for UiTests), merges with `llvm-profdata`, and exports `lcov.info` via `llvm-cov` in `build/`. `ctest` does not depend on this target — run it explicitly to refresh `lcov.info`.

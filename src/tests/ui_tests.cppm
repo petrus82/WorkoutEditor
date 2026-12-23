@@ -14,10 +14,13 @@ import qobjectptr;
 
 namespace
 {
-// ---- Named values ----
-// Fixture and expectation values, named to keep the tests readable and to
-// satisfy the magic-number checks.
 
+using powerData = static constexpr std::uint16_t;
+
+struct PowerValues 
+{
+    
+} const gPowerTests;
 // Demo workout fixture.
 const constexpr std::uint16_t demoFtpWatts{ 200 };
 const constexpr std::uint16_t topIntervalOneWatts{ 150 };
@@ -75,13 +78,29 @@ const constexpr double comparisonTolerance{ 1e-9 };
 const constexpr std::ptrdiff_t expectedZoneCount{ 7 };
 const constexpr std::uint16_t zoneAboveRange{ 8 };
 
-// Unit-conversion fixtures (demo workout: FTP 200).
-const constexpr int demoPercentFtp{ 75 }; // 150 W at FTP 200
-const constexpr int demoPercentFtpEdit{ 60 };
-const constexpr int demoPercentFtpEditWatts{ 120 }; // 60 % of FTP 200
-const constexpr double durationInMinutes{ 0.75 };   // 45 s
+// Unit-conversion fixtures. Demo workout: FTP 200, interval zero 150 W.
+// 150 W is 75 %FTP and lies in power zone 2 (55-75 %FTP); editing to
+// 60 %FTP writes 120 W.
+const constexpr int topIntervalOnePercentFtp{ 75 };
+const constexpr int topIntervalOnePowerZone{ 2 };
+const constexpr int editedPercentFtp{ 60 };
+const constexpr std::uint16_t editedPercentFtpWatts{ 120 };
+
+// Heart-rate conversion fixtures. Max heart rate 180: 90 bpm is 50 %maxHR
+// and lies in heart rate zone 1 (50-60 %).
+const constexpr std::uint8_t heartRateMax{ 180 };
+const constexpr std::uint16_t heartRateBpm{ 90 };
+const constexpr int percentMaxHr{ 50 };
+const constexpr int heartRateZoneOne{ 1 };
+const constexpr int heartRateFixtureSeconds{ 60 };
+
+// Duration fixtures. 45 s is exactly 0.75 min; 20 s is 0.33 min (a
+// repeating decimal), so editing 0.33 min rounds 19.8 s up to 20 s.
+const constexpr double durationInMinutes{ 0.75 }; // 45 s
 const constexpr double durationMinutesEdit{ 2.5 };
 const constexpr int durationMinutesEditSeconds{ 150 };
+const constexpr int roundingDurationSeconds{ 20 };
+const constexpr double roundingDurationMinutes{ 0.33 };
 
 // Workout-type basis fixtures.
 const constexpr int powerUnitCount{ 3 };
@@ -152,6 +171,19 @@ Workouts::Workout buildZoneWorkout ()
                      IntensityUnit::PowerZone },
           std::chrono::seconds{ zoneSeconds } });
     }
+  return workout;
+}
+
+// Single heart-rate interval (heartRateBpm) for the heart-rate conversion
+// test. The max heart rate is global state the test sets separately.
+Workouts::Workout buildHeartRateWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "HR workout", "Heart-rate conversion fixture." };
+  workout.addInterval (
+      Interval{ Intensity{ IntensityPair{ heartRateBpm, heartRateBpm },
+                           IntensityUnit::HeartRateBPM },
+                std::chrono::seconds{ heartRateFixtureSeconds } });
   return workout;
 }
 
@@ -1039,7 +1071,7 @@ void registerWorkoutUnitTests ()
           // 150 W at FTP 200 is 75 %FTP (getPercentFTP).
           intensityBox->setCurrentIndex (intensityUnitIndex (
               *intensityBox, Workouts::IntensityUnit::PercentFTP));
-          checks.checkEq (intensitySpin->value (), demoPercentFtp,
+          checks.checkEq (intensitySpin->value (), topIntervalOnePercentFtp,
                           "150 W converts to 75 %FTP");
           checks.checkTrue (intensitySpin->suffix ().contains ("%"),
                             "suffix follows the unit");
@@ -1048,7 +1080,8 @@ void registerWorkoutUnitTests ()
                     .value ()
                     ->getIntensity ();
           checks.checkEq (intensity.getTarget (Workouts::Level::Low),
-                          demoPercentFtp, "model stores the converted value");
+                          topIntervalOnePercentFtp,
+                          "model stores the converted value");
           checks.checkEq (intensity.getType (),
                           Workouts::IntensityUnit::PercentFTP,
                           "model unit follows the combo");
@@ -1064,18 +1097,26 @@ void registerWorkoutUnitTests ()
                               .getTarget (Workouts::Level::Low),
                           topIntervalOneWatts, "model stores watts again");
 
+          // 150 W is power zone 2: 75 %FTP lies in the 55-75 %FTP band
+          // (getPowerZone). Zone -> watts is lossy (zone lower bound), so the
+          // edit step below sets its value explicitly.
+          intensityBox->setCurrentIndex (intensityUnitIndex (
+              *intensityBox, Workouts::IntensityUnit::PowerZone));
+          checks.checkEq (intensitySpin->value (), topIntervalOnePowerZone,
+                          "150 W is power zone 2");
+
           // Editing in %FTP writes through; the watts display converts.
           intensityBox->setCurrentIndex (intensityUnitIndex (
               *intensityBox, Workouts::IntensityUnit::PercentFTP));
-          intensitySpin->setValue (demoPercentFtpEdit);
+          intensitySpin->setValue (editedPercentFtp);
           checks.checkEq (workout->intervalAt (std::vector<std::size_t>{ 0 })
                               .value ()
                               ->getIntensity ()
                               .getTarget (Workouts::Level::Low),
-                          demoPercentFtpEdit, "60 %FTP written to the model");
+                          editedPercentFtp, "60 %FTP written to the model");
           intensityBox->setCurrentIndex (intensityUnitIndex (
               *intensityBox, Workouts::IntensityUnit::Watts));
-          checks.checkEq (intensitySpin->value (), demoPercentFtpEditWatts,
+          checks.checkEq (intensitySpin->value (), editedPercentFtpWatts,
                           "60 %FTP displays as 120 W");
 
           // The sub-interval input converts too: 150 W -> 75 %FTP.
@@ -1084,7 +1125,7 @@ void registerWorkoutUnitTests ()
           subIntensitySpin->setValue (topIntervalOneWatts);
           intensityBox->setCurrentIndex (intensityUnitIndex (
               *intensityBox, Workouts::IntensityUnit::PercentFTP));
-          checks.checkEq (subIntensitySpin->value (), demoPercentFtp,
+          checks.checkEq (subIntensitySpin->value (), topIntervalOnePercentFtp,
                           "sub-interval input converts to %FTP");
         });
 
@@ -1134,6 +1175,20 @@ void registerWorkoutUnitTests ()
           checks.checkEq (durationSpin->value (),
                           static_cast<double> (durationMinutesEditSeconds),
                           "150 s shown in seconds mode");
+
+          // Rounding: 0.33 min is 19.8 s, which rounds up to 20 s (a
+          // truncating conversion would wrongly store 19 s).
+          durationBox->setCurrentIndex (1);
+          durationSpin->setValue (roundingDurationMinutes);
+          checks.checkEq (workout->intervalAt (std::vector<std::size_t>{ 1 })
+                              .value ()
+                              ->getDuration ()
+                              .count (),
+                          roundingDurationSeconds, "0.33 min rounds to 20 s");
+          durationBox->setCurrentIndex (0);
+          checks.checkEq (durationSpin->value (),
+                          static_cast<double> (roundingDurationSeconds),
+                          "20 s shown in seconds mode");
         });
 
   // ---- Test 19: workout type filters units and rebinds capacity ----
@@ -1256,5 +1311,43 @@ void registerWorkoutUnitTests ()
                 MainWindowUITests::workoutTypeBox (*window)->currentIndex (),
                 1, "type switched");
           }
+        });
+
+  // ---- Test 21: heart-rate unit conversion (bpm <-> %maxHR <-> HR zone) ----
+  registry.add (
+      "mainwindow.heartRateUnitConversion",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          auto *typeBox{ MainWindowUITests::workoutTypeBox (*window) };
+          auto *intensityBox{ MainWindowUITests::intensityUnitBox (*window) };
+          auto *intensitySpin{ MainWindowUITests::intensityValue (*window) };
+          auto *tree{ MainWindowUITests::treeView (*window) };
+          auto *model{ MainWindowUITests::treeModel (*window) };
+
+          // Heart-rate basis on the empty workout (no confirmation dialog);
+          // setting the global max heart rate unlocks the HR units.
+          MainWindowUITests::workout (*window)->setMaxHeartRate (heartRateMax);
+          typeBox->setCurrentIndex (1);
+          checks.checkEq (intensityBox->count (), heartRateUnitCount,
+                          "HR units offered once max heart rate is set");
+
+          // One 90 bpm interval; bpm is shown as-is (getHeartRateBPM).
+          MainWindowUITests::loadWorkout (*window, buildHeartRateWorkout ());
+          selectRow (*tree, model->index (0, 0));
+          checks.checkEq (intensitySpin->value (), heartRateBpm,
+                          "bpm shown as-is");
+
+          // 90 bpm at a 180 max heart rate is 50 %maxHR (getPercentMaxHR).
+          intensityBox->setCurrentIndex (intensityUnitIndex (
+              *intensityBox, Workouts::IntensityUnit::PercentMaxHR));
+          checks.checkEq (intensitySpin->value (), percentMaxHr,
+                          "90 bpm converts to 50 %maxHR");
+
+          // 50 %maxHR is heart rate zone 1 (50-60 %) (getHeartRateZone).
+          intensityBox->setCurrentIndex (intensityUnitIndex (
+              *intensityBox, Workouts::IntensityUnit::HeartRateZone));
+          checks.checkEq (intensitySpin->value (), heartRateZoneOne,
+                          "50 %maxHR is heart rate zone 1");
         });
 }

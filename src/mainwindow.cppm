@@ -1066,8 +1066,10 @@ private:
       case IntensityUnit::PercentMaxHR: return intensity.getPercentMaxHR ();
       case IntensityUnit::HeartRateZone: return intensity.getHeartRateZone ();
       }
-    return std::unexpected (
-        std::format ("unknown intensity unit {}", std::to_underlying (unit)));
+    // IntensityUnit is a closed scoped enum and every unit is handled above,
+    // so this point is unreachable. std::unreachable documents that without
+    // a misleading "unknown unit" error path that can never occur.
+    std::unreachable ();
   }
 
   std::optional<Workouts::Interval *> selectedInterval ()
