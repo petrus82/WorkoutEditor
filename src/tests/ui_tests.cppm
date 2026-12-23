@@ -75,6 +75,23 @@ const constexpr double comparisonTolerance{ 1e-9 };
 const constexpr std::ptrdiff_t expectedZoneCount{ 7 };
 const constexpr std::uint16_t zoneAboveRange{ 8 };
 
+// Unit-conversion fixtures (demo workout: FTP 200).
+const constexpr int demoPercentFtp{ 75 }; // 150 W at FTP 200
+const constexpr int demoPercentFtpEdit{ 60 };
+const constexpr int demoPercentFtpEditWatts{ 120 }; // 60 % of FTP 200
+const constexpr double durationInMinutes{ 0.75 };   // 45 s
+const constexpr double durationMinutesEdit{ 2.5 };
+const constexpr int durationMinutesEditSeconds{ 150 };
+
+// Workout-type basis fixtures.
+const constexpr int powerUnitCount{ 3 };
+const constexpr int heartRateUnitCount{ 3 };
+const constexpr int ftpCapacityMin{ 1 };
+const constexpr int ftpCapacityMax{ 700 };
+const constexpr int heartRateCapacityMin{ 30 };
+const constexpr int heartRateCapacityMax{ 250 };
+const constexpr int maxHeartRateTarget{ 100 };
+
 // ---- Fixtures ----
 
 // Three top-level intervals:
@@ -191,6 +208,30 @@ QAction *findActionByText (const QObject &parent, const QString &text)
         }
     }
   return nullptr;
+}
+
+// Locates the combo-box item whose data carries the given intensity unit.
+// Mirrors the data construction used by the toolbar combo (the underlying
+// enum value wrapped in a QVariant).
+int intensityUnitIndex (QComboBox &box, Workouts::IntensityUnit unit)
+{ return box.findData (QVariant::fromValue (std::to_underlying (unit))); }
+
+// Clicks a visible message-box button. Used from a zero-delay timer armed
+// before a blocking modal dialog is triggered, so the headless runner can
+// answer confirmation dialogs (the timer fires inside the dialog's event
+// loop). Reports whether a dialog was actually found.
+bool clickVisibleMessageBox (int button)
+{
+  for (QWidget *widget : QApplication::topLevelWidgets ())
+    {
+      auto *box{ qobject_cast<QMessageBox *> (widget) };
+      if (box != nullptr && box->isVisible ())
+        {
+          box->clickButton (button);
+          return true;
+        }
+    }
+  return false;
 }
 } // namespace
 
@@ -901,5 +942,290 @@ export void registerUiTests ()
           checks.checkTrue (
               !MainWindowUITests::validatePowerZones (*window, invalid),
               "zone 0 rejected");
+        });
+
+  // ---- Test 16: unit controls live in the toolbar ----
+  registry.add (
+      "mainwindow.unitControlsInToolbar",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          auto *toolBar{ window->findChild<QToolBar *> () };
+          checks.checkTrue (toolBar != nullptr, "toolbar exists");
+
+          auto *typeBox{ MainWindowUITests::workoutTypeBox (*window) };
+          auto *intensityBox{ MainWindowUITests::intensityUnitBox (*window) };
+          auto *durationBox{ MainWindowUITests::durationUnitBox (*window) };
+          auto *capacitySpin{ MainWindowUITests::ftpSpinBox (*window) };
+          checks.checkTrue (typeBox != nullptr
+                                && toolBar->isAncestorOf (typeBox),
+                            "workout type combo is in the toolbar");
+          checks.checkTrue (intensityBox != nullptr
+                                && toolBar->isAncestorOf (intensityBox),
+                            "intensity unit combo is in the toolbar");
+          checks.checkTrue (durationBox != nullptr
+                                && toolBar->isAncestorOf (durationBox),
+                            "duration unit combo is in the toolbar");
+          checks.checkTrue (capacitySpin != nullptr
+                                && toolBar->isAncestorOf (capacitySpin),
+                            "capacity spinbox is in the toolbar");
+
+          // The interval panel no longer carries a "Units" group box.
+          for (auto *group : window->findChildren<QGroupBox *> ())
+            {
+              checks.checkTrue (!group->title ().contains ("Units"),
+                                "no Units group box remains");
+            }
+        });
+
+  // ---- Test 17: intensity unit conversion via workoutlib ----
+  registry.add (
+      "mainwindow.intensityUnitConversion",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+          auto *tree{ MainWindowUITests::treeView (*window) };
+          auto *model{ MainWindowUITests::treeModel (*window) };
+          auto *intensitySpin{ MainWindowUITests::intensityValue (*window) };
+          auto *intensityBox{ MainWindowUITests::intensityUnitBox (*window) };
+          auto *workout{ MainWindowUITests::workout (*window) };
+
+          selectRow (*tree, model->index (0, 0));
+          checks.checkEq (intensitySpin->value (), topIntervalOneWatts,
+                          "watts shown by default");
+          checks.checkTrue (intensitySpin->suffix ().contains ("Watt"),
+                            "suffix follows the unit");
+
+          // 150 W at FTP 200 is 75 %FTP (getPercentFTP).
+          intensityBox->setCurrentIndex (intensityUnitIndex (
+              *intensityBox, Workouts::IntensityUnit::PercentFTP));
+          checks.checkEq (intensitySpin->value (), demoPercentFtp,
+                          "150 W converts to 75 %FTP");
+          checks.checkTrue (intensitySpin->suffix ().contains ("%"),
+                            "suffix follows the unit");
+          const auto &intensity{
+            workout->intervalAt (std::vector<std::size_t>{ 0 })
+                .value ()
+                ->getIntensity ()
+          };
+          checks.checkEq (intensity.getTarget (Workouts::Level::Low),
+                          demoPercentFtp, "model stores the converted value");
+          checks.checkEq (intensity.getType (),
+                          Workouts::IntensityUnit::PercentFTP,
+                          "model unit follows the combo");
+
+          // Switching back converts through getWatts: 75 %FTP -> 150 W.
+          intensityBox->setCurrentIndex (intensityUnitIndex (
+              *intensityBox, Workouts::IntensityUnit::Watts));
+          checks.checkEq (intensitySpin->value (), topIntervalOneWatts,
+                          "75 %FTP converts back to 150 W");
+          checks.checkEq (workout->intervalAt (std::vector<std::size_t>{ 0 })
+                              .value ()
+                              ->getIntensity ()
+                              .getTarget (Workouts::Level::Low),
+                          topIntervalOneWatts, "model stores watts again");
+
+          // Editing in %FTP writes through; the watts display converts.
+          intensityBox->setCurrentIndex (intensityUnitIndex (
+              *intensityBox, Workouts::IntensityUnit::PercentFTP));
+          intensitySpin->setValue (demoPercentFtpEdit);
+          checks.checkEq (workout->intervalAt (std::vector<std::size_t>{ 0 })
+                              .value ()
+                              ->getIntensity ()
+                              .getTarget (Workouts::Level::Low),
+                          demoPercentFtpEdit, "60 %FTP written to the model");
+          intensityBox->setCurrentIndex (intensityUnitIndex (
+              *intensityBox, Workouts::IntensityUnit::Watts));
+          checks.checkEq (intensitySpin->value (), demoPercentFtpEditWatts,
+                          "60 %FTP displays as 120 W");
+        });
+
+  // ---- Test 18: duration unit conversion (fractional minutes) ----
+  registry.add (
+      "mainwindow.durationUnitConversion",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+          auto *tree{ MainWindowUITests::treeView (*window) };
+          auto *model{ MainWindowUITests::treeModel (*window) };
+          auto *durationSpin{ MainWindowUITests::durationValue (*window) };
+          auto *durationBox{ MainWindowUITests::durationUnitBox (*window) };
+          auto *workout{ MainWindowUITests::workout (*window) };
+
+          // Interval 1 lasts 45 seconds.
+          selectRow (*tree, model->index (1, 0));
+          checks.checkEq (durationSpin->value (), topIntervalTwoSeconds,
+                          "seconds shown by default");
+          checks.checkTrue (durationSpin->suffix ().contains ("sec"),
+                            "suffix follows the unit");
+
+          // 45 s displayed as 0.75 min; the model keeps seconds.
+          durationBox->setCurrentIndex (1);
+          checks.checkEq (durationSpin->value (), durationInMinutes,
+                          "45 s converts to 0.75 min");
+          checks.checkTrue (durationSpin->suffix ().contains ("min"),
+                            "suffix follows the unit");
+          checks.checkEq (workout->intervalAt (std::vector<std::size_t>{ 1 })
+                              .value ()
+                              ->getDuration ()
+                              .count (),
+                          topIntervalTwoSeconds, "model still stores seconds");
+
+          // Editing 2.5 min writes 150 s to the model.
+          durationSpin->setValue (durationMinutesEdit);
+          checks.checkEq (workout->intervalAt (std::vector<std::size_t>{ 1 })
+                              .value ()
+                              ->getDuration ()
+                              .count (),
+                          durationMinutesEditSeconds,
+                          "2.5 min stored as 150 s");
+
+          // Seconds mode shows the new value.
+          durationBox->setCurrentIndex (0);
+          checks.checkEq (durationSpin->value (),
+                          static_cast<double> (durationMinutesEditSeconds),
+                          "150 s shown in seconds mode");
+        });
+
+  // ---- Test 19: workout type filters units and rebinds capacity ----
+  registry.add (
+      "mainwindow.workoutTypeBasis",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          auto *typeBox{ MainWindowUITests::workoutTypeBox (*window) };
+          auto *intensityBox{ MainWindowUITests::intensityUnitBox (*window) };
+          auto *capacitySpin{ MainWindowUITests::ftpSpinBox (*window) };
+          auto *capacityLabel{ MainWindowUITests::capacityLabel (*window) };
+          auto *workout{ MainWindowUITests::workout (*window) };
+
+          // Explicit global state: no max heart rate is set.
+          workout->setMaxHeartRate (0);
+          const auto ftpBefore{ workout->getFtp () };
+
+          // Power basis (default): power units only, capacity is FTP.
+          checks.checkEq (typeBox->currentIndex (), 0,
+                          "power basis is the default");
+          checks.checkEq (intensityBox->count (), powerUnitCount,
+                          "power basis offers power units only");
+          checks.checkEq (capacitySpin->minimum (), ftpCapacityMin,
+                          "FTP spinbox minimum");
+          checks.checkEq (capacitySpin->maximum (), ftpCapacityMax,
+                          "FTP spinbox maximum");
+          checks.checkTrue (capacitySpin->suffix ().contains ("watt"),
+                            "capacity suffix is watts");
+          checks.checkTrue (capacityLabel->text ().contains ("FTP"),
+                            "capacity label names FTP");
+
+          // Heart rate basis without max HR: no HR units are offered and
+          // the capacity spinbox rebinds to Max HR without writing back.
+          typeBox->setCurrentIndex (1);
+          checks.checkEq (intensityBox->count (), 0,
+                          "no HR units without a max heart rate");
+          checks.checkEq (capacitySpin->minimum (), heartRateCapacityMin,
+                          "Max HR spinbox minimum");
+          checks.checkEq (capacitySpin->maximum (), heartRateCapacityMax,
+                          "Max HR spinbox maximum");
+          checks.checkTrue (capacitySpin->suffix ().contains ("bpm"),
+                            "capacity suffix is bpm");
+          checks.checkTrue (capacityLabel->text ().contains ("HR"),
+                            "capacity label names max heart rate");
+          checks.checkEq (workout->getMaxHeartRate (), 0,
+                          "rebinding does not write the max heart rate");
+          checks.checkEq (workout->getFtp (), ftpBefore,
+                          "FTP untouched in heart rate mode");
+
+          // Setting the spinbox now writes the max heart rate and unlocks
+          // the HR units.
+          capacitySpin->setValue (maxHeartRateTarget);
+          checks.checkEq (workout->getMaxHeartRate (), maxHeartRateTarget,
+                          "spinbox writes the max heart rate");
+          checks.checkEq (intensityBox->count (), heartRateUnitCount,
+                          "HR units available once max HR is set");
+          checks.checkTrue (intensityBox->itemData (0).isValid (),
+                            "HR unit items carry data");
+          checks.checkEq (workout->getFtp (), ftpBefore,
+                          "FTP still untouched");
+        });
+
+  // ---- Test 20: type switch confirmation dialog ----
+  registry.add (
+      "mainwindow.workoutTypeConfirmation",
+      [] (testing::FailureCollector &checks)
+        {
+          // Declining keeps the workout intact.
+          {
+            auto window{ std::make_unique<MainWindowUI> () };
+            MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+            auto *tree{ MainWindowUITests::treeView (*window) };
+            auto *model{ MainWindowUITests::treeModel (*window) };
+            auto *typeBox{ MainWindowUITests::workoutTypeBox (*window) };
+            selectRow (*tree, model->index (0, 0));
+
+            auto dialogSeen{ std::make_shared<bool> (false) };
+            QTimer::singleShot (
+                0, [dialogSeen]
+                  { *dialogSeen = clickVisibleMessageBox (QMessageBox::No); });
+            typeBox->setCurrentIndex (1);
+
+            checks.checkTrue (*dialogSeen, "confirmation dialog shown");
+            checks.checkEq (typeBox->currentIndex (), 0,
+                            "decline reverts the type combo");
+            checks.checkEq (
+                MainWindowUITests::workout (*window)->getIntervals ().size (),
+                3, "intervals kept on decline");
+            checks.checkEq (MainWindowUITests::selectedPath (*window),
+                            (std::vector<std::size_t>{ 0, 0 }),
+                            "selection kept on decline");
+          }
+
+          // Accepting erases the intervals and the selection.
+          {
+            auto window{ std::make_unique<MainWindowUI> () };
+            MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+            auto *tree{ MainWindowUITests::treeView (*window) };
+            auto *model{ MainWindowUITests::treeModel (*window) };
+            auto *typeBox{ MainWindowUITests::workoutTypeBox (*window) };
+            selectRow (*tree, model->index (0, 0));
+
+            auto dialogSeen{ std::make_shared<bool> (false) };
+            QTimer::singleShot (0,
+                                [dialogSeen]
+                                  {
+                                    *dialogSeen = clickVisibleMessageBox (
+                                        QMessageBox::Yes);
+                                  });
+            typeBox->setCurrentIndex (1);
+
+            checks.checkTrue (*dialogSeen, "confirmation dialog shown");
+            checks.checkEq (typeBox->currentIndex (), 1,
+                            "type combo switched");
+            checks.checkEq (
+                MainWindowUITests::workout (*window)->getIntervals ().size (),
+                0, "intervals erased on accept");
+            checks.checkTrue (
+                MainWindowUITests::selectedPath (*window).empty (),
+                "selection cleared on accept");
+          }
+
+          // No dialog when there are no intervals to lose.
+          {
+            auto window{ std::make_unique<MainWindowUI> () };
+            auto *typeBox{ MainWindowUITests::workoutTypeBox (*window) };
+
+            auto dialogSeen{ std::make_shared<bool> (false) };
+            QTimer::singleShot (0,
+                                [dialogSeen]
+                                  {
+                                    *dialogSeen = clickVisibleMessageBox (
+                                        QMessageBox::Yes);
+                                  });
+            typeBox->setCurrentIndex (1);
+
+            checks.checkTrue (!*dialogSeen, "no dialog without intervals");
+            checks.checkEq (typeBox->currentIndex (), 1, "type switched");
+          }
         });
 }
