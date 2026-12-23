@@ -216,24 +216,56 @@ QAction *findActionByText (const QObject &parent, const QString &text)
 int intensityUnitIndex (QComboBox &box, Workouts::IntensityUnit unit)
 { return box.findData (QVariant::fromValue (std::to_underlying (unit))); }
 
-// Clicks a visible message-box button. Used from a zero-delay timer armed
-// before a blocking modal dialog is triggered, so the headless runner can
-// answer confirmation dialogs (the timer fires inside the dialog's event
-// loop). Reports whether a dialog was actually found.
-bool clickVisibleMessageBox (int button)
+// Clicks a visible message-box button (Yes/No) via its internal button box.
+// Used from a zero-delay timer armed before a blocking modal dialog is
+// triggered, so the headless runner can answer confirmation dialogs (the
+// timer fires inside the dialog's event loop). Reports whether a dialog
+// with that button was actually found.
+bool clickVisibleMessageBox (QDialogButtonBox::StandardButton button)
 {
   for (QWidget *widget : QApplication::topLevelWidgets ())
     {
       auto *box{ qobject_cast<QMessageBox *> (widget) };
-      if (box != nullptr && box->isVisible ())
+      if (box == nullptr || !box->isVisible ())
         {
-          box->clickButton (button);
-          return true;
+          continue;
         }
+      auto *buttonBox{ box->findChild<QDialogButtonBox *> () };
+      if (buttonBox == nullptr)
+        {
+          return false;
+        }
+      auto *buttonWidget{ buttonBox->button (button) };
+      if (buttonWidget == nullptr)
+        {
+          return false;
+        }
+      buttonWidget->click ();
+      return true;
     }
   return false;
 }
+
+// Switches the workout type combo to heart-rate basis, answering any
+// confirmation dialog with the given button via a zero-delay timer (the
+// timer fires inside the modal dialog's event loop). Returns whether a
+// dialog was actually shown.
+bool switchWorkoutType (MainWindowUI &window,
+                        QDialogButtonBox::StandardButton button)
+{
+  auto *typeBox{ MainWindowUITests::workoutTypeBox (window) };
+  auto dialogSeen{ std::make_shared<bool> (false) };
+  QTimer::singleShot (0, [dialogSeen, button]
+                        { *dialogSeen = clickVisibleMessageBox (button); });
+  typeBox->setCurrentIndex (1);
+  return *dialogSeen;
+}
 } // namespace
+
+// Registers the workout-wide unit and type-basis tests. Split out of
+// registerUiTests to keep its cognitive complexity in check; called at the
+// end of registerUiTests so registration order is preserved.
+void registerWorkoutUnitTests ();
 
 /**
  * @brief Registers all UI tests. Called explicitly by the runner (no
@@ -944,6 +976,13 @@ export void registerUiTests ()
               "zone 0 rejected");
         });
 
+  registerWorkoutUnitTests ();
+}
+
+void registerWorkoutUnitTests ()
+{
+  auto &registry = testing::Registry::instance ();
+
   // ---- Test 16: unit controls live in the toolbar ----
   registry.add (
       "mainwindow.unitControlsInToolbar",
@@ -1004,11 +1043,10 @@ export void registerUiTests ()
                           "150 W converts to 75 %FTP");
           checks.checkTrue (intensitySpin->suffix ().contains ("%"),
                             "suffix follows the unit");
-          const auto &intensity{
-            workout->intervalAt (std::vector<std::size_t>{ 0 })
-                .value ()
-                ->getIntensity ()
-          };
+          const auto &intensity
+              = workout->intervalAt (std::vector<std::size_t>{ 0 })
+                    .value ()
+                    ->getIntensity ();
           checks.checkEq (intensity.getTarget (Workouts::Level::Low),
                           demoPercentFtp, "model stores the converted value");
           checks.checkEq (intensity.getType (),
@@ -1039,6 +1077,15 @@ export void registerUiTests ()
               *intensityBox, Workouts::IntensityUnit::Watts));
           checks.checkEq (intensitySpin->value (), demoPercentFtpEditWatts,
                           "60 %FTP displays as 120 W");
+
+          // The sub-interval input converts too: 150 W -> 75 %FTP.
+          auto *subIntensitySpin
+              = MainWindowUITests::subIntervalIntensity (*window);
+          subIntensitySpin->setValue (topIntervalOneWatts);
+          intensityBox->setCurrentIndex (intensityUnitIndex (
+              *intensityBox, Workouts::IntensityUnit::PercentFTP));
+          checks.checkEq (subIntensitySpin->value (), demoPercentFtp,
+                          "sub-interval input converts to %FTP");
         });
 
   // ---- Test 18: duration unit conversion (fractional minutes) ----
@@ -1161,23 +1208,19 @@ export void registerUiTests ()
             MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
             auto *tree{ MainWindowUITests::treeView (*window) };
             auto *model{ MainWindowUITests::treeModel (*window) };
-            auto *typeBox{ MainWindowUITests::workoutTypeBox (*window) };
             selectRow (*tree, model->index (0, 0));
 
-            auto dialogSeen{ std::make_shared<bool> (false) };
-            QTimer::singleShot (
-                0, [dialogSeen]
-                  { *dialogSeen = clickVisibleMessageBox (QMessageBox::No); });
-            typeBox->setCurrentIndex (1);
-
-            checks.checkTrue (*dialogSeen, "confirmation dialog shown");
-            checks.checkEq (typeBox->currentIndex (), 0,
-                            "decline reverts the type combo");
+            const bool dialogShown
+                = switchWorkoutType (*window, QDialogButtonBox::No);
+            checks.checkTrue (dialogShown, "confirmation dialog shown");
+            checks.checkEq (
+                MainWindowUITests::workoutTypeBox (*window)->currentIndex (),
+                0, "decline reverts the type combo");
             checks.checkEq (
                 MainWindowUITests::workout (*window)->getIntervals ().size (),
                 3, "intervals kept on decline");
             checks.checkEq (MainWindowUITests::selectedPath (*window),
-                            (std::vector<std::size_t>{ 0, 0 }),
+                            (std::vector<std::size_t>{ 0 }),
                             "selection kept on decline");
           }
 
@@ -1187,21 +1230,14 @@ export void registerUiTests ()
             MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
             auto *tree{ MainWindowUITests::treeView (*window) };
             auto *model{ MainWindowUITests::treeModel (*window) };
-            auto *typeBox{ MainWindowUITests::workoutTypeBox (*window) };
             selectRow (*tree, model->index (0, 0));
 
-            auto dialogSeen{ std::make_shared<bool> (false) };
-            QTimer::singleShot (0,
-                                [dialogSeen]
-                                  {
-                                    *dialogSeen = clickVisibleMessageBox (
-                                        QMessageBox::Yes);
-                                  });
-            typeBox->setCurrentIndex (1);
-
-            checks.checkTrue (*dialogSeen, "confirmation dialog shown");
-            checks.checkEq (typeBox->currentIndex (), 1,
-                            "type combo switched");
+            const bool dialogShown
+                = switchWorkoutType (*window, QDialogButtonBox::Yes);
+            checks.checkTrue (dialogShown, "confirmation dialog shown");
+            checks.checkEq (
+                MainWindowUITests::workoutTypeBox (*window)->currentIndex (),
+                1, "type combo switched");
             checks.checkEq (
                 MainWindowUITests::workout (*window)->getIntervals ().size (),
                 0, "intervals erased on accept");
@@ -1213,19 +1249,12 @@ export void registerUiTests ()
           // No dialog when there are no intervals to lose.
           {
             auto window{ std::make_unique<MainWindowUI> () };
-            auto *typeBox{ MainWindowUITests::workoutTypeBox (*window) };
-
-            auto dialogSeen{ std::make_shared<bool> (false) };
-            QTimer::singleShot (0,
-                                [dialogSeen]
-                                  {
-                                    *dialogSeen = clickVisibleMessageBox (
-                                        QMessageBox::Yes);
-                                  });
-            typeBox->setCurrentIndex (1);
-
-            checks.checkTrue (!*dialogSeen, "no dialog without intervals");
-            checks.checkEq (typeBox->currentIndex (), 1, "type switched");
+            const bool dialogShown
+                = switchWorkoutType (*window, QDialogButtonBox::Yes);
+            checks.checkTrue (!dialogShown, "no dialog without intervals");
+            checks.checkEq (
+                MainWindowUITests::workoutTypeBox (*window)->currentIndex (),
+                1, "type switched");
           }
         });
 }

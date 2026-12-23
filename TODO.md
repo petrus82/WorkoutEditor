@@ -23,7 +23,7 @@
 - [x] Connect Add/Remove sub-interval buttons (add/remove sub-intervals from the workout; populate/reset remove button state).
 - [ ] Connect Add/Remove repeat buttons (add/remove repeats for the interval; enable/disable Remove based on selection).
 - [ ] Add valueChanged slots for `intensityValue` / `durationValue` / `subIntervalIntensity` / `subIntervalDuration` to apply edits to the selected interval.
-- [ ] Handle `unitBox` / `durationUnitBox` changes: suffix changes only — add value conversion (e.g. seconds↔minutes) and write-back to the interval.
+- [x] Handle unit changes with value conversion. — Units moved to the toolbar (workout-wide: intensity/duration unit combos + workout-type combo beside the capacity spinbox). Intensity conversion runs through the workoutlib getters (`getPercentFTP` etc.); the duration spinboxes are `QDoubleSpinBox` so minutes are fractional (45 s = 0.75 min) and display-only (the model keeps seconds). The workout type (power/heart rate) filters the intensity units and rebinds the capacity spinbox FTP ↔ Max HR, asking for confirmation before erasing intervals. Covered by `mainwindow.unitControlsInToolbar` / `intensityUnitConversion` / `durationUnitConversion` / `workoutTypeBasis` / `workoutTypeConfirmation`.
 - [ ] Handle `repeatTimes` SpinBox (write to repeat; update model/view).
 
 ## Workout view / model

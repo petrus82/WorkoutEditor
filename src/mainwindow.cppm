@@ -107,6 +107,7 @@ public:
     m_toolBar->addSeparator ();
     m_toolBar->addAction (addIntervalAction);
     m_toolBar->addAction (removeIntervalAction);
+    createToolbarControls ();
     m_toolBar->setToolButtonStyle (
         Qt::ToolButtonStyle::ToolButtonTextBesideIcon);
     m_toolBar->setStyleSheet (R"(
@@ -116,6 +117,54 @@ public:
       })");
     m_toolBar->setContentsMargins (toolBarMargin, toolBarMargin, toolBarMargin,
                                    toolBarMargin);
+  }
+
+  // Workout-wide controls in the toolbar: the intensity basis, the capacity
+  // spinbox (FTP in power mode, max heart rate in heart-rate mode) and the
+  // intensity/duration unit combos. Units are global, not per interval.
+  void createToolbarControls ()
+  {
+    m_workoutTypeBox = getQtObjectPtr<QComboBox> ();
+    m_workoutTypeBox->addItem (
+        QObject::tr ("Power"),
+        QVariant::fromValue (std::to_underlying (IntensityBasis::Power)));
+    m_workoutTypeBox->addItem (
+        QObject::tr ("Heart rate"),
+        QVariant::fromValue (std::to_underlying (IntensityBasis::HeartRate)));
+    QObject::connect (m_workoutTypeBox, &QComboBox::currentIndexChanged, this,
+                      &MainWindowUI::onWorkoutTypeChanged);
+
+    m_capacityLabel = getQtObjectPtr<QLabel> (QObject::tr ("FTP: "));
+    m_ftpSpinBox = getQtObjectPtr<QSpinBox> ();
+    m_ftpSpinBox->setSuffix (QObject::tr (" watts"));
+    m_ftpSpinBox->setRange (ftpMinWatts, ftpMaxWatts);
+    m_ftpSpinBox->setValue (static_cast<int> (m_workout->getFtp ()));
+    m_ftpSpinBox->setAlignment (Qt::AlignHCenter);
+    m_ftpSpinBox->setStyleSheet (R"(
+        margin-left: 8 px;
+        margin-right: 8 px;
+        )");
+    m_capacityLabel->setBuddy (m_ftpSpinBox);
+    QObject::connect (m_ftpSpinBox, &QSpinBox::valueChanged, this,
+                      &MainWindowUI::onCapacityChanged);
+
+    m_intensityUnitBox = getQtObjectPtr<QComboBox> ();
+    populateIntensityUnitBox ();
+    QObject::connect (m_intensityUnitBox, &QComboBox::currentIndexChanged,
+                      this, &MainWindowUI::onIntensityUnitChanged);
+
+    m_durationUnitBox = getQtObjectPtr<QComboBox> ();
+    m_durationUnitBox->addItem (QObject::tr ("Seconds"), 0);
+    m_durationUnitBox->addItem (QObject::tr ("Minutes"), 1);
+    QObject::connect (m_durationUnitBox, &QComboBox::currentIndexChanged, this,
+                      &MainWindowUI::onDurationUnitChanged);
+
+    m_toolBar->addWidget (m_workoutTypeBox);
+    m_toolBar->addSeparator ();
+    m_toolBar->addWidget (m_capacityLabel);
+    m_toolBar->addWidget (m_ftpSpinBox);
+    m_toolBar->addWidget (m_intensityUnitBox);
+    m_toolBar->addWidget (m_durationUnitBox);
   }
 
   void createLeftPanel ()
@@ -157,23 +206,6 @@ public:
     auto *topLayout = getQtObjectPtr<QHBoxLayout> (topFrame);
     topLayout->setContentsMargins (0, 0, 0, 0);
     topLayout->setSpacing (zoneRowSpacing);
-
-    auto *ftpLabel = getQtObjectPtr<QLabel> ("FTP: ");
-    m_ftpSpinBox = getQtObjectPtr<QSpinBox> ();
-    m_ftpSpinBox->setSuffix (tr (" watts"));
-    m_ftpSpinBox->setRange (ftpMinWatts, ftpMaxWatts);
-    m_ftpSpinBox->setValue (static_cast<int> (m_workout->getFtp ()));
-    m_ftpSpinBox->setAlignment (Qt::AlignHCenter);
-    m_ftpSpinBox->setStyleSheet (R"(
-        margin-left: 8 px;
-        margin-right: 8 px;
-        )");
-    ftpLabel->setBuddy (m_ftpSpinBox);
-    QObject::connect (m_ftpSpinBox, &QSpinBox::valueChanged, this,
-                      &MainWindowUI::onFtpChanged);
-
-    topLayout->addWidget (ftpLabel);
-    topLayout->addWidget (m_ftpSpinBox);
 
     // Push labels to the right
     topLayout->addStretch (1);
@@ -429,37 +461,6 @@ public:
     separator->setFrameShadow (QFrame::Sunken);
     intervalLayout->addWidget (separator);
 
-    auto *unitGroup = getQtObjectPtr<QGroupBox> (tr ("Units"), intervalFrame);
-    auto *unitLayout = getQtObjectPtr<QFormLayout> (unitGroup);
-    unitLayout->setContentsMargins (groupBoxMargins);
-    unitLayout->setVerticalSpacing (fieldSpacing);
-    auto *unitBox = getQtObjectPtr<QComboBox> (unitGroup);
-    m_unitBox = unitBox;
-    unitBox->addItem (tr ("Watts"), QVariant::fromValue (std::to_underlying (
-                                        Workouts::IntensityUnit::Watts)));
-    unitBox->addItem (tr ("\% FTP"),
-                      QVariant::fromValue (std::to_underlying (
-                          Workouts::IntensityUnit::PercentFTP)));
-    unitBox->addItem (tr ("Power Zone"),
-                      QVariant::fromValue (std::to_underlying (
-                          Workouts::IntensityUnit::PowerZone)));
-    unitBox->addItem (tr ("Heart Rate"),
-                      QVariant::fromValue (std::to_underlying (
-                          Workouts::IntensityUnit::HeartRateBPM)));
-    unitBox->addItem (tr ("\% Max Heart Rate"),
-                      QVariant::fromValue (std::to_underlying (
-                          Workouts::IntensityUnit::PercentMaxHR)));
-    unitBox->addItem (tr ("Heart Rate Zone"),
-                      QVariant::fromValue (std::to_underlying (
-                          Workouts::IntensityUnit::HeartRateZone)));
-    unitLayout->addRow (tr ("Intensity"), unitBox);
-    auto *durationUnitBox = getQtObjectPtr<QComboBox> (unitGroup);
-    m_durationUnitBox = durationUnitBox;
-    durationUnitBox->addItem (tr ("Seconds"), 0);
-    durationUnitBox->addItem (tr ("Minutes"), 1);
-    unitLayout->addRow (tr ("Duration"), durationUnitBox);
-    intervalLayout->addWidget (unitGroup);
-
     auto *intensityGroup
         = getQtObjectPtr<QGroupBox> (tr ("Intensity"), intervalFrame);
     auto *intensityLayout = getQtObjectPtr<QFormLayout> (intensityGroup);
@@ -469,10 +470,7 @@ public:
     auto *intensityValue = getQtObjectPtr<QSpinBox> (intensityGroup);
     m_intensityValue = intensityValue;
     intensityValue->setRange (1, intensityMaxValue);
-    intensityValue->setSuffix (" " + unitBox->currentText ());
-    QObject::connect (unitBox, &QComboBox::currentTextChanged,
-                      [intensityValue, unitBox] (const QString &text)
-                        { intensityValue->setSuffix (" " + text); });
+    intensityValue->setSuffix (" " + m_intensityUnitBox->currentText ());
     intensityValue->setValue (defaultIntensity);
     QObject::connect (intensityValue, &QSpinBox::valueChanged, this,
                       &MainWindowUI::onIntensityChanged);
@@ -485,27 +483,11 @@ public:
     durationLayout->setContentsMargins (groupBoxMargins);
     durationLayout->setVerticalSpacing (fieldSpacing);
 
-    auto *durationValue = getQtObjectPtr<QSpinBox> (durationGroup);
+    auto *durationValue = getQtObjectPtr<QDoubleSpinBox> (durationGroup);
     m_durationValue = durationValue;
-    durationValue->setRange (1, maxDurationSeconds);
-    durationValue->setSuffix (QStringLiteral (" sec"));
-    QObject::connect (
-        durationUnitBox, &QComboBox::currentIndexChanged,
-        [durationValue] (int index)
-          {
-            if (index == 0)
-              { // Seconds
-                durationValue->setRange (1, maxDurationSeconds);
-                durationValue->setSuffix (QStringLiteral (" sec"));
-              }
-            else
-              { // Minutes
-                durationValue->setRange (1, maxDurationMinutes);
-                durationValue->setSuffix (QStringLiteral (" min"));
-              }
-          });
+    configureDurationSpinbox (*durationValue, false);
     durationValue->setValue (defaultDurationSeconds);
-    QObject::connect (durationValue, &QSpinBox::valueChanged, this,
+    QObject::connect (durationValue, &QDoubleSpinBox::valueChanged, this,
                       &MainWindowUI::onDurationChanged);
     durationLayout->addRow (tr ("Duration"), durationValue);
     intervalLayout->addWidget (durationGroup);
@@ -517,18 +499,15 @@ public:
     auto *subIntervalIntensity = getQtObjectPtr<QSpinBox> (subIntervalGroup);
     m_subIntervalIntensity = subIntervalIntensity;
     subIntervalIntensity->setRange (1, intensityMaxValue);
-    subIntervalIntensity->setSuffix (" " + unitBox->currentText ());
-    QObject::connect (unitBox, &QComboBox::currentTextChanged,
-                      [subIntervalIntensity, unitBox] (const QString &text)
-                        { subIntervalIntensity->setSuffix (" " + text); });
+    subIntervalIntensity->setSuffix (" " + m_intensityUnitBox->currentText ());
     subIntervalLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Intensity")), 0,
                                   0);
     subIntervalLayout->addWidget (subIntervalIntensity, 0, 1);
 
-    auto *subIntervalDuration = getQtObjectPtr<QSpinBox> (subIntervalGroup);
+    auto *subIntervalDuration
+        = getQtObjectPtr<QDoubleSpinBox> (subIntervalGroup);
     m_subIntervalDuration = subIntervalDuration;
-    subIntervalDuration->setRange (1, maxDurationSeconds);
-    subIntervalDuration->setSuffix (QStringLiteral (" sec"));
+    configureDurationSpinbox (*subIntervalDuration, false);
     subIntervalLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Duration")), 1,
                                   0);
     subIntervalLayout->addWidget (subIntervalDuration, 1, 1);
@@ -815,7 +794,7 @@ private:
       }
   }
 
-  void populateIntervalPanel (const Workouts::Interval *interval)
+  void populateIntervalPanel (Workouts::Interval *interval)
   {
     if (interval == nullptr)
       {
@@ -823,19 +802,24 @@ private:
       }
     m_populatingFields = true;
 
-    const auto unitIndex = m_unitBox->findData (QVariant::fromValue (
-        std::to_underlying (interval->getIntensity ().getType ())));
-    if (unitIndex >= 0)
-      {
-        m_unitBox->setCurrentIndex (unitIndex);
-      }
+    // Units are workout-wide: convert the interval's intensity into the
+    // current global unit through the workoutlib getters.
+    auto intensity{ interval->getIntensity () };
+    const auto rawTarget{ intensity.getTarget (Workouts::Level::Low) };
+    const auto unit{ currentIntensityUnit () };
+    const auto displayedIntensity
+        = unit ? convertIntensityToUnit (intensity, *unit).value_or (rawTarget)
+               : rawTarget;
+    m_intensityValue->setValue (std::clamp<int> (
+        static_cast<int> (displayedIntensity), 1, intensityMaxValue));
 
-    m_intensityValue->setValue (static_cast<int> (
-        interval->getIntensity ().getTarget (Workouts::Level::Low)));
-
-    m_durationUnitBox->setCurrentIndex (0); // seconds
-    m_durationValue->setValue (
-        static_cast<int> (interval->getDuration ().count ()));
+    // Duration display follows the global duration unit; the model always
+    // stores seconds.
+    const bool inMinutes{ m_durationUnitBox->currentIndex () == 1 };
+    const auto seconds{ interval->getDuration ().count () };
+    m_durationValue->setValue (inMinutes ? static_cast<double> (seconds)
+                                               / secondsPerMinute
+                                         : static_cast<double> (seconds));
 
     m_populatingFields = false;
   }
@@ -852,60 +836,349 @@ private:
 
   // --- Mutation actions (writes go through the workoutlib public API) ---
 
-  void onFtpChanged (int ftp)
+  // --- Workout-wide unit and basis handling ---
+
+  // The capacity spinbox binds to FTP in power mode and to the max heart
+  // rate in heart-rate mode.
+  void onCapacityChanged (int value)
   {
-    m_workout->setFtp (static_cast<std::uint16_t> (ftp));
+    if (m_rebindingCapacity)
+      {
+        return;
+      }
+    if (m_intensityBasis == IntensityBasis::HeartRate)
+      {
+        m_workout->setMaxHeartRate (static_cast<std::uint8_t> (value));
+        // Heart-rate units become available (or unavailable) with the
+        // max heart rate; rebuild the unit combo when that state flips.
+        const bool unitsAvailable{ m_workout->getMaxHeartRate () > 0 };
+        if (unitsAvailable != (m_intensityUnitBox->count () > 0))
+          {
+            populateIntensityUnitBox ();
+          }
+      }
+    else
+      {
+        m_workout->setFtp (static_cast<std::uint16_t> (value));
+      }
     refreshModelAndView ();
+  }
+
+  void onWorkoutTypeChanged ()
+  {
+    const auto basis = static_cast<IntensityBasis> (
+        m_workoutTypeBox->currentData ().toUInt ());
+    if (basis == m_intensityBasis)
+      {
+        return;
+      }
+    // Switching the basis invalidates existing intervals (they carry the
+    // other basis' units), so ask before erasing them.
+    if (!m_workout->getIntervals ().empty ()
+        && !confirmWorkoutTypeChange (basis))
+      {
+        // Declined: revert the combo. The re-entrant handler call sees the
+        // unchanged basis and returns early, so no guard is needed.
+        m_workoutTypeBox->setCurrentIndex (
+            static_cast<int> (std::to_underlying (m_intensityBasis)));
+        return;
+      }
+    m_intensityBasis = basis;
+    m_workout->setIntervals (Workouts::Intervals{});
+    clearIntervalSelection ();
+    refreshModelAndView ();
+    rebindCapacitySpinbox ();
+    populateIntensityUnitBox ();
+    // The sub-interval input belonged to the old basis' units; reset it.
+    m_subIntervalIntensity->setValue (defaultIntensity);
+  }
+
+  bool confirmWorkoutTypeChange (IntensityBasis basis)
+  {
+    const auto basisName = basis == IntensityBasis::HeartRate
+                               ? QObject::tr ("heart rate")
+                               : QObject::tr ("power");
+    const auto answer = QMessageBox::question (
+        this, QObject::tr ("Change workout type"),
+        QObject::tr ("Do you really want to change to a %1 based Workout? "
+                     "This will erase all your current inputs!")
+            .arg (basisName),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    return answer == QMessageBox::Yes;
+  }
+
+  // Re-points the capacity spinbox (label, suffix, range, value) at the
+  // current basis' capacity. The rebound setValue is suppressed via
+  // m_rebindingCapacity so it does not write back to the workout.
+  void rebindCapacitySpinbox ()
+  {
+    m_rebindingCapacity = true;
+    if (m_intensityBasis == IntensityBasis::HeartRate)
+      {
+        m_capacityLabel->setText (QObject::tr ("Max HR: "));
+        m_ftpSpinBox->setSuffix (QObject::tr (" bpm"));
+        m_ftpSpinBox->setRange (heartRateMinBpm, heartRateMaxBpm);
+        m_ftpSpinBox->setValue (
+            static_cast<int> (m_workout->getMaxHeartRate ()));
+      }
+    else
+      {
+        m_capacityLabel->setText (QObject::tr ("FTP: "));
+        m_ftpSpinBox->setSuffix (QObject::tr (" watts"));
+        m_ftpSpinBox->setRange (ftpMinWatts, ftpMaxWatts);
+        m_ftpSpinBox->setValue (static_cast<int> (m_workout->getFtp ()));
+      }
+    m_rebindingCapacity = false;
+  }
+
+  // Rebuilds the intensity unit combo for the current basis: power units
+  // in power mode, heart-rate units only once a max heart rate is set.
+  // Signals are blocked so the rebuild does not masquerade as a user unit
+  // change (which would convert and write back the fields).
+  void populateIntensityUnitBox ()
+  {
+    m_intensityUnitBox->blockSignals (true);
+    m_intensityUnitBox->clear ();
+    const auto addUnit
+        = [this] (Workouts::IntensityUnit unit, const QString &text)
+      {
+        m_intensityUnitBox->addItem (
+            text, QVariant::fromValue (std::to_underlying (unit)));
+      };
+    if (m_intensityBasis == IntensityBasis::Power)
+      {
+        addUnit (Workouts::IntensityUnit::Watts, QObject::tr ("Watts"));
+        addUnit (Workouts::IntensityUnit::PercentFTP, QObject::tr ("\% FTP"));
+        addUnit (Workouts::IntensityUnit::PowerZone,
+                 QObject::tr ("Power Zone"));
+      }
+    else if (m_workout->getMaxHeartRate () > 0)
+      {
+        addUnit (Workouts::IntensityUnit::HeartRateBPM,
+                 QObject::tr ("Heart Rate"));
+        addUnit (Workouts::IntensityUnit::PercentMaxHR,
+                 QObject::tr ("\% Max Heart Rate"));
+        addUnit (Workouts::IntensityUnit::HeartRateZone,
+                 QObject::tr ("Heart Rate Zone"));
+      }
+    m_intensityUnitBox->blockSignals (false);
+    updateIntensitySuffixes ();
+    // The sub-interval input now represents the new current unit.
+    m_previousIntensityUnit
+        = currentIntensityUnit ().value_or (m_previousIntensityUnit);
+  }
+
+  void updateIntensitySuffixes ()
+  {
+    const auto unitText{ m_intensityUnitBox->currentText () };
+    if (m_intensityValue != nullptr)
+      {
+        m_intensityValue->setSuffix (" " + unitText);
+      }
+    if (m_subIntervalIntensity != nullptr)
+      {
+        m_subIntervalIntensity->setSuffix (" " + unitText);
+      }
+  }
+
+  std::optional<Workouts::IntensityUnit> currentIntensityUnit ()
+  {
+    const auto data{ m_intensityUnitBox->currentData () };
+    if (!data.isValid ())
+      {
+        return std::nullopt;
+      }
+    return static_cast<Workouts::IntensityUnit> (data.toUInt ());
+  }
+
+  void onIntensityUnitChanged ()
+  {
+    updateIntensitySuffixes ();
+    const auto unit{ currentIntensityUnit () };
+    if (!unit)
+      {
+        return;
+      }
+    convertSelectedIntensityToUnit (*unit);
+    convertSubIntensityInputToUnit (*unit);
+    m_previousIntensityUnit = *unit;
+  }
+
+  // Converts the selected interval's model value into the new unit through
+  // the workoutlib getters and writes the converted value back.
+  void convertSelectedIntensityToUnit (Workouts::IntensityUnit unit)
+  {
+    const auto selected{ selectedInterval () };
+    if (!selected)
+      {
+        return;
+      }
+    auto *interval{ *selected };
+    auto intensity{ interval->getIntensity () };
+    const auto converted{ convertIntensityToUnit (intensity, unit) };
+    if (!converted)
+      {
+        return;
+      }
+    const auto clamped = std::clamp<int> (static_cast<int> (*converted), 1,
+                                          intensityMaxValue);
+    m_populatingFields = true;
+    m_intensityValue->setValue (clamped);
+    m_populatingFields = false;
+    interval->setIntensity (Workouts::Intensity{
+        Workouts::IntensityPair{ static_cast<std::uint16_t> (clamped),
+                                 static_cast<std::uint16_t> (clamped) },
+        unit });
+    refreshModelAndView ();
+    selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
+  }
+
+  // Converts the sub-interval input value from the previous unit (no
+  // write-back path: it only feeds addSubIntervalAction).
+  void convertSubIntensityInputToUnit (Workouts::IntensityUnit unit)
+  {
+    auto intensity = Workouts::Intensity{
+      Workouts::IntensityPair{
+          static_cast<std::uint16_t> (m_subIntervalIntensity->value ()),
+          static_cast<std::uint16_t> (m_subIntervalIntensity->value ()) },
+      m_previousIntensityUnit
+    };
+    const auto converted{ convertIntensityToUnit (intensity, unit) };
+    if (!converted)
+      {
+        return;
+      }
+    m_subIntervalIntensity->setValue (
+        std::clamp<int> (static_cast<int> (*converted), 1, intensityMaxValue));
+  }
+
+  static Workouts::uintReturn
+  convertIntensityToUnit (Workouts::Intensity &intensity,
+                          Workouts::IntensityUnit unit)
+  {
+    using namespace Workouts;
+    switch (unit)
+      {
+      case IntensityUnit::Watts: return intensity.getWatts ();
+      case IntensityUnit::PercentFTP: return intensity.getPercentFTP ();
+      case IntensityUnit::PowerZone: return intensity.getPowerZone ();
+      case IntensityUnit::HeartRateBPM: return intensity.getHeartRateBPM ();
+      case IntensityUnit::PercentMaxHR: return intensity.getPercentMaxHR ();
+      case IntensityUnit::HeartRateZone: return intensity.getHeartRateZone ();
+      }
+    return std::unexpected (
+        std::format ("unknown intensity unit {}", std::to_underlying (unit)));
+  }
+
+  std::optional<Workouts::Interval *> selectedInterval ()
+  {
+    if (m_selectedPath.empty ()
+        || m_selectedNodeType != NodeType::IntervalType)
+      {
+        return std::nullopt;
+      }
+    const auto interval{ m_workout->intervalAt (m_selectedPath) };
+    if (!interval)
+      {
+        return std::nullopt;
+      }
+    return interval.value ();
   }
 
   void onIntensityChanged (int value)
   {
-    using namespace Workouts;
     if (m_populatingFields || m_selectedPath.empty ()
         || m_selectedNodeType != NodeType::IntervalType)
       {
         return;
       }
-    const auto interval{ m_workout->intervalAt (m_selectedPath) };
-    if (!interval)
+    const auto selected{ selectedInterval () };
+    if (!selected)
       {
         return;
       }
-    const auto unit
-        = static_cast<IntensityUnit> (m_unitBox->currentData ().toUInt ());
-    interval.value ()->setIntensity (
-        Intensity{ IntensityPair{ static_cast<std::uint16_t> (value),
-                                  static_cast<std::uint16_t> (value) },
-                   unit });
+    auto *interval{ *selected };
+    const auto unit{ currentIntensityUnit () };
+    if (!unit)
+      {
+        return;
+      }
+    interval->setIntensity (Workouts::Intensity{
+        Workouts::IntensityPair{ static_cast<std::uint16_t> (value),
+                                 static_cast<std::uint16_t> (value) },
+        *unit });
     refreshModelAndView ();
-    selectItemInTree (m_workoutTreeModel->itemForInterval (interval.value ()));
+    selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
   }
 
-  void onDurationChanged (int value)
+  // Duration is display-only: the model always stores seconds. Switching
+  // the unit converts the shown values (45 s <-> 0.75 min).
+  void onDurationUnitChanged ()
+  {
+    const bool inMinutes{ m_durationUnitBox->currentIndex () == 1 };
+    const double previousDuration{ m_durationValue->value () };
+    const double previousSubDuration{ m_subIntervalDuration->value () };
+    m_populatingFields = true;
+    configureDurationSpinbox (*m_durationValue, inMinutes);
+    configureDurationSpinbox (*m_subIntervalDuration, inMinutes);
+    m_durationValue->setValue (inMinutes
+                                   ? previousDuration / secondsPerMinute
+                                   : previousDuration * secondsPerMinute);
+    m_subIntervalDuration->setValue (
+        inMinutes ? previousSubDuration / secondsPerMinute
+                  : previousSubDuration * secondsPerMinute);
+    m_populatingFields = false;
+  }
+
+  static void configureDurationSpinbox (QDoubleSpinBox &spinbox,
+                                        bool inMinutes)
+  {
+    if (inMinutes)
+      {
+        spinbox.setRange (minDurationMinutes, maxDurationMinutes);
+        spinbox.setDecimals (durationMinuteDecimals);
+        spinbox.setSuffix (QStringLiteral (" min"));
+      }
+    else
+      {
+        spinbox.setRange (1, maxDurationSeconds);
+        spinbox.setDecimals (0);
+        spinbox.setSuffix (QStringLiteral (" sec"));
+      }
+  }
+
+  void onDurationChanged (double value)
   {
     if (m_populatingFields || m_selectedPath.empty ()
         || m_selectedNodeType != NodeType::IntervalType)
       {
         return;
       }
-    const auto interval{ m_workout->intervalAt (m_selectedPath) };
-    if (!interval)
+    const auto selected{ selectedInterval () };
+    if (!selected)
       {
         return;
       }
-    const bool inMinutes{ m_durationUnitBox->currentData ().toInt () == 1 };
-    interval.value ()->setDuration (
-        std::chrono::seconds (inMinutes ? value * secondsPerMinute : value));
+    auto *interval{ *selected };
+    const bool inMinutes{ m_durationUnitBox->currentIndex () == 1 };
+    const auto seconds = inMinutes ? std::lround (value * secondsPerMinute)
+                                   : static_cast<long long> (value);
+    interval->setDuration (std::chrono::seconds (seconds));
     refreshModelAndView ();
-    selectItemInTree (m_workoutTreeModel->itemForInterval (interval.value ()));
+    selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
   }
 
   void addTopLevelIntervalAction ()
   {
     using namespace Workouts;
+    const auto unit{ currentIntensityUnit () };
+    if (!unit)
+      {
+        return;
+      }
     m_workout->addInterval (Interval{
         Intensity{ IntensityPair{ defaultIntensity, defaultIntensity },
-                   IntensityUnit::Watts },
+                   *unit },
         std::chrono::seconds (defaultDurationSeconds) });
     refreshModelAndView ();
     selectTopLevelRow (m_workout->getIntervals ().size () - 1);
@@ -942,22 +1215,31 @@ private:
       {
         return;
       }
-    const auto interval{ m_workout->intervalAt (m_selectedPath) };
-    if (!interval)
+    const auto selected{ selectedInterval () };
+    if (!selected)
       {
         return;
       }
-    const auto unit
-        = static_cast<IntensityUnit> (m_unitBox->currentData ().toUInt ());
-    interval.value ()->addSubInterval (Interval{
+    auto *interval{ *selected };
+    const auto unit{ currentIntensityUnit () };
+    if (!unit)
+      {
+        return;
+      }
+    const bool inMinutes{ m_durationUnitBox->currentIndex () == 1 };
+    const auto seconds
+        = inMinutes ? std::lround (m_subIntervalDuration->value ()
+                                   * secondsPerMinute)
+                    : static_cast<long long> (m_subIntervalDuration->value ());
+    interval->addSubInterval (Interval{
         Intensity{ IntensityPair{ static_cast<std::uint16_t> (
                                       m_subIntervalIntensity->value ()),
                                   static_cast<std::uint16_t> (
                                       m_subIntervalIntensity->value ()) },
-                   unit },
-        std::chrono::seconds (m_subIntervalDuration->value ()) });
+                   *unit },
+        std::chrono::seconds (seconds) });
     refreshModelAndView ();
-    selectItemInTree (m_workoutTreeModel->itemForInterval (interval.value ()));
+    selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
   }
 
   void removeSubIntervalAction ()
@@ -1073,13 +1355,15 @@ private:
   // Right-panel stack and interval-panel widgets (assigned during
   // construction; handlers only run once the window is built).
   QStackedWidget *m_rightPanelStack{ nullptr };
+  QComboBox *m_workoutTypeBox{ nullptr };
+  QLabel *m_capacityLabel{ nullptr };
   QSpinBox *m_ftpSpinBox{ nullptr };
-  QComboBox *m_unitBox{ nullptr };
+  QComboBox *m_intensityUnitBox{ nullptr };
   QComboBox *m_durationUnitBox{ nullptr };
   QSpinBox *m_intensityValue{ nullptr };
-  QSpinBox *m_durationValue{ nullptr };
+  QDoubleSpinBox *m_durationValue{ nullptr };
   QSpinBox *m_subIntervalIntensity{ nullptr };
-  QSpinBox *m_subIntervalDuration{ nullptr };
+  QDoubleSpinBox *m_subIntervalDuration{ nullptr };
   QPushButton *m_addSubIntervalButton{ nullptr };
   QPushButton *m_removeSubIntervalButton{ nullptr };
   QAction *m_removeIntervalAction{ nullptr };
@@ -1091,6 +1375,15 @@ private:
 
   // Suppresses field write-back while the panel is populated on selection.
   bool m_populatingFields{ false };
+  // Suppresses capacity write-back while the spinbox is rebound to the
+  // other basis (FTP <-> max heart rate).
+  bool m_rebindingCapacity{ false };
+  // Whole-workout intensity basis and the unit the intensity fields last
+  // displayed (needed to convert the sub-interval input on unit changes).
+  IntensityBasis m_intensityBasis{ IntensityBasis::Power };
+  Workouts::IntensityUnit m_previousIntensityUnit{
+    Workouts::IntensityUnit::Watts,
+  };
 
   static constexpr int initialViewIndex{ 0 };
   static constexpr int intervalPanelIndex{ 2 };
@@ -1098,7 +1391,11 @@ private:
   static constexpr int defaultDurationSeconds{ 60 };
   static constexpr int ftpMinWatts{ 1 };
   static constexpr int ftpMaxWatts{ 700 };
+  static constexpr int heartRateMinBpm{ 30 };
+  static constexpr int heartRateMaxBpm{ 250 };
   static constexpr int secondsPerMinute{ 60 };
+  static constexpr double minDurationMinutes{ 0.01 };
+  static constexpr int durationMinuteDecimals{ 2 };
 };
 
 /**
@@ -1112,6 +1409,9 @@ export class MainWindowUITests
 {
 public:
   static const Workouts::Workout *workout (const MainWindowUI &window)
+  { return window.m_workout.get (); }
+
+  static Workouts::Workout *workout (MainWindowUI &window)
   { return window.m_workout.get (); }
 
   // Replaces the loaded workout the way openFile does (minus the dialog):
@@ -1136,19 +1436,31 @@ public:
   static QStackedWidget *panelStack (MainWindowUI &window)
   { return window.m_rightPanelStack; }
 
+  static QComboBox *workoutTypeBox (MainWindowUI &window)
+  { return window.m_workoutTypeBox; }
+
+  static QLabel *capacityLabel (MainWindowUI &window)
+  { return window.m_capacityLabel; }
+
   static QSpinBox *ftpSpinBox (MainWindowUI &window)
   { return window.m_ftpSpinBox; }
+
+  static QComboBox *intensityUnitBox (MainWindowUI &window)
+  { return window.m_intensityUnitBox; }
+
+  static QComboBox *durationUnitBox (MainWindowUI &window)
+  { return window.m_durationUnitBox; }
 
   static QSpinBox *intensityValue (MainWindowUI &window)
   { return window.m_intensityValue; }
 
-  static QSpinBox *durationValue (MainWindowUI &window)
+  static QDoubleSpinBox *durationValue (MainWindowUI &window)
   { return window.m_durationValue; }
 
   static QSpinBox *subIntervalIntensity (MainWindowUI &window)
   { return window.m_subIntervalIntensity; }
 
-  static QSpinBox *subIntervalDuration (MainWindowUI &window)
+  static QDoubleSpinBox *subIntervalDuration (MainWindowUI &window)
   { return window.m_subIntervalDuration; }
 
   static QPushButton *addSubIntervalButton (MainWindowUI &window)

@@ -10,6 +10,14 @@ export enum class NodeType : std::uint8_t
   RepeatType,
 };
 
+// Whole-workout intensity basis. Power workouts express intensity in watts,
+// %FTP or power zones; heart-rate workouts in bpm, %max HR or HR zones.
+export enum class IntensityBasis : std::uint8_t
+{
+  Power,
+  HeartRate,
+};
+
 export namespace Colors
 {
 // Number of power zones (PWZ::P1..P7). Colour lists must match this count.
@@ -25,24 +33,25 @@ const QColor zone7{ Qt::darkMagenta };
 const QList<QColor> zoneColors{
   zone1, zone2, zone3, zone4, zone5, zone6, zone7,
 };
-const QStringList zoneRanges
-    = { QString ("0\%-%1\%").arg (Workouts::pwZone.Z1.second),
-        QString ("%1\%-%2\%")
-            .arg<quint8> (Workouts::pwZone.Z2.first)
-            .arg<quint8> (Workouts::pwZone.Z2.second),
-        QString ("%1\%-%2\%")
-            .arg<quint8> (Workouts::pwZone.Z3.first)
-            .arg<quint8> (Workouts::pwZone.Z3.second),
-        QString ("%1\%-%2\%")
-            .arg<quint8> (Workouts::pwZone.Z4.first)
-            .arg<quint8> (Workouts::pwZone.Z4.second),
-        QString ("%1\%-%2\%")
-            .arg<quint8> (Workouts::pwZone.Z5.first)
-            .arg<quint8> (Workouts::pwZone.Z5.second),
-        QString ("%1\%-%2\%")
-            .arg<quint8> (Workouts::pwZone.Z6.first)
-            .arg<quint8> (Workouts::pwZone.Z6.second),
-        QString (">%1\%").arg<quint8> (Workouts::pwZone.Z7.first), };
+const QStringList zoneRanges = {
+  QString ("0\%-%1\%").arg (Workouts::pwZone.Z1.second),
+  QString ("%1\%-%2\%")
+      .arg<quint8> (Workouts::pwZone.Z2.first)
+      .arg<quint8> (Workouts::pwZone.Z2.second),
+  QString ("%1\%-%2\%")
+      .arg<quint8> (Workouts::pwZone.Z3.first)
+      .arg<quint8> (Workouts::pwZone.Z3.second),
+  QString ("%1\%-%2\%")
+      .arg<quint8> (Workouts::pwZone.Z4.first)
+      .arg<quint8> (Workouts::pwZone.Z4.second),
+  QString ("%1\%-%2\%")
+      .arg<quint8> (Workouts::pwZone.Z5.first)
+      .arg<quint8> (Workouts::pwZone.Z5.second),
+  QString ("%1\%-%2\%")
+      .arg<quint8> (Workouts::pwZone.Z6.first)
+      .arg<quint8> (Workouts::pwZone.Z6.second),
+  QString (">%1\%").arg<quint8> (Workouts::pwZone.Z7.first),
+};
 
 const QBrush zone1Brush{ zone1 };
 const QPen zone1Pen{ zone1 };
