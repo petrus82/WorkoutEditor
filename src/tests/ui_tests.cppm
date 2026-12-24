@@ -38,7 +38,6 @@ struct PowerValues
   static constexpr int intervalOneSubSeconds{ 30 };
   static constexpr int intervalTwoSeconds{ 45 };
   static constexpr int intervalThreeSeconds{ 60 };
-  static constexpr int zoneSeconds{ 30 };
 };
 
 // Test values for the heart-rate workouts: max heart rate, the intensity
@@ -164,40 +163,6 @@ Workout heartRateWorkout ()
                                           HeartRateValues::absUpper },
                            IntensityUnit::HeartRateBPM },
                 std::chrono::seconds{ HeartRateValues::intervalSeconds } });
-  return workout;
-}
-
-// Round-trip fixture built from the shared power values: watts-only, no
-// repeats (the plan format normalises repeats on read and only writes them
-// for intervals with sub-intervals). The test compares the saved workout
-// against the reopened one, so reusing the fixture values is enough; the
-// two intensity pairs alternate so neighbouring intervals stay distinct.
-Workout roundTripWorkout ()
-{
-  Workout workout{ "Round trip", "Save and reopen." };
-  workout.setFtp (PowerValues::ftp);
-
-  Interval parent{ Intensity{ IntensityPair{ PowerValues::absLower,
-                                             PowerValues::absUpper },
-                              IntensityUnit::Watts },
-                   std::chrono::seconds{ PowerValues::intervalOneSeconds } };
-  parent.addSubInterval (
-      Interval{ Intensity{ IntensityPair{ PowerValues::subAbsLower,
-                                          PowerValues::subAbsUpper },
-                           IntensityUnit::Watts },
-                std::chrono::seconds{ PowerValues::intervalTwoSeconds } });
-  parent.addSubInterval (Interval{
-      Intensity{ IntensityPair{ PowerValues::absLower, PowerValues::absUpper },
-                 IntensityUnit::Watts },
-      std::chrono::seconds{ PowerValues::intervalTwoSeconds } });
-  workout.addInterval (std::move (parent));
-
-  Interval solo{ Intensity{ IntensityPair{ PowerValues::subAbsLower,
-                                           PowerValues::subAbsUpper },
-                            IntensityUnit::Watts },
-                 std::chrono::seconds{ PowerValues::zoneSeconds } };
-  workout.addInterval (std::move (solo));
-
   return workout;
 }
 
@@ -856,7 +821,7 @@ export void registerUiTests ()
       "file.openSaveRoundTrip",
       [] (testing::FailureCollector &checks)
         {
-          auto original{ roundTripWorkout () };
+          auto original{ powerWorkout () };
           const auto tempDir = std::filesystem::temp_directory_path ()
                                / "workouteditor_ui_tests";
           std::filesystem::create_directories (tempDir);
@@ -898,10 +863,31 @@ export void registerUiTests ()
                   reopenedIt->getDuration ().count (),
                   originalIt->getDuration ().count (),
                   std::format ("duration preserved for interval {}", index));
-              checks.checkEq (
-                  reopenedIt->getIntensity ().getTarget (Workouts::Level::Low),
-                  originalIt->getIntensity ().getTarget (Workouts::Level::Low),
-                  std::format ("intensity preserved for interval {}", index));
+              // Intensity fidelity goes through getWatts: the plan format
+              // writes power-zone intervals as absolute watts (PWR_LO/HI)
+              // while Watts and PercentFTP intervals round-trip natively,
+              // so the absolute intensity is the invariant all three share.
+              const auto originalWatts = originalIt->getIntensity ().getWatts (
+                  Workouts::Level::Low);
+              const auto reopenedWatts = reopenedIt->getIntensity ().getWatts (
+                  Workouts::Level::Low);
+              checks.checkTrue (
+                  originalWatts.has_value () && reopenedWatts.has_value ()
+                      && originalWatts.value () == reopenedWatts.value (),
+                  std::format ("absolute intensity preserved "
+                               "for interval {}",
+                               index));
+              // Unit types survive the round trip natively, except power
+              // zones, which the format normalises to watts on write.
+              if (originalIt->getIntensity ().getType ()
+                  != Workouts::IntensityUnit::PowerZone)
+                {
+                  checks.checkEq (reopenedIt->getIntensity ().getType (),
+                                  originalIt->getIntensity ().getType (),
+                                  std::format ("unit preserved for interval "
+                                               "{}",
+                                               index));
+                }
               checks.checkEq (reopenedIt->getSubIntervals ().size (),
                               originalIt->getSubIntervals ().size (),
                               std::format ("sub-interval count preserved for "
@@ -952,9 +938,11 @@ export void registerUiTests ()
                   .has_value (),
               "valid power zones accepted");
 
-          auto invalid{ roundTripWorkout () };
+          auto invalid{ powerWorkout () };
+          // Inject the out-of-range zones into the PowerZone interval
+          // (third top-level row).
           const auto target
-              = invalid.intervalAt (std::vector<std::size_t>{ 0 });
+              = invalid.intervalAt (std::vector<std::size_t>{ 2 });
           checks.checkTrue (target.has_value (),
                             "intervalAt resolves the target");
           if (target)
@@ -973,7 +961,7 @@ export void registerUiTests ()
             }
 
           const auto sameTarget
-              = invalid.intervalAt (std::vector<std::size_t>{ 0 });
+              = invalid.intervalAt (std::vector<std::size_t>{ 2 });
           if (sameTarget)
             {
               sameTarget.value ()->setIntensity (Workouts::Intensity{
