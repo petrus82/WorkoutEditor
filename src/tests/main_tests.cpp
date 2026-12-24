@@ -44,26 +44,27 @@ TEST (SignalTests, EmitIntArgument)
 TEST (WorkoutViewTests, CalculateBlockEnds)
 {
   using namespace Workouts;
-  Repeats repeats{ Repeat{ .begin = -1, .end = -1, .times = 1 } };
+  struct BlockEndCase
+  {
+    Repeats repeats;
+    std::vector<std::ptrdiff_t> expectedBlocks;
+  };
+  const std::array<BlockEndCase, 3> cases{
+    BlockEndCase{ Repeats{ Repeat{ .begin = -1, .end = -1, .times = 1 } },
+                  { 1 } },
+    BlockEndCase{ Repeats{ Repeat{ .begin = 0, .end = 1, .times = 2 } },
+                  { 4 } },
+    BlockEndCase{ { Repeat{ .begin = -1, .end = 1, .times = 2 },
+                    Repeat{ .begin = 1, .end = 1, .times = 2 } },
+                  { 6, 14 } },
+  };
 
-  auto blocks = WorkoutViewTests::testCalculateBlockEnds (repeats);
-
-  ASSERT_EQ (blocks.size (), 1)
-      << "Size check failed for Repeats with Parent Interval";
-  EXPECT_EQ (blocks.at (0), 1) << "Expected 1 block for Repeats with one repeat";
-
-  repeats = { Repeat{ .begin = 0, .end = 1, .times = 2 } };
-  blocks = WorkoutViewTests::testCalculateBlockEnds (repeats);
-  ASSERT_EQ (blocks.size (), 1)
-      << "Expected 1 block for Repeat with times = 2";
-  EXPECT_EQ (blocks.at (0), 4) << "Expected 4 for block end";
-  repeats = { Repeat{ .begin = -1, .end = 1, .times = 2 },
-              Repeat{ .begin = 1, .end = 1, .times = 2 }, };
-  blocks = WorkoutViewTests::testCalculateBlockEnds (repeats);
-  ASSERT_EQ (blocks.size (), 2)
-      << "Expected 2 block ends for 2 nested Repeats";
-  EXPECT_EQ (blocks.at (0), 6) << "Expected 3 for nested block end 1";
-  EXPECT_EQ (blocks.at (1), 14) << "Expected 4 for nested block end 2";
+  for (const auto &testCase : cases)
+    {
+      const auto blocks
+          = WorkoutViewTests::testCalculateBlockEnds (testCase.repeats);
+      EXPECT_EQ (blocks, testCase.expectedBlocks);
+    }
 }
 
 int main (int argc, char **argv)

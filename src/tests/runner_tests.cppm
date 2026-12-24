@@ -11,7 +11,8 @@ void addPassingTest (testing::Registry &registry, std::string_view name)
 }
 
 int runWithOutput (testing::Registry &registry,
-                   std::vector<std::string> arguments, std::string &output)
+                   const std::vector<std::string> &arguments,
+                   std::string &output)
 {
   std::ostringstream stream;
   const int status{ registry.run (arguments, stream) };

@@ -12,6 +12,7 @@
   - optionally selects the corresponding row in the tree view.
 - [x] Connect `m_treeView->selectionChanged` / clicked to a similar handler.
 - [ ] Connect `m_workoutTreeModel::typeChanged` / `onDataChanged` to the right panel. (`typeChanged` is now private after the clang-tidy cleanup — expose an accessor or use Qt's `dataChanged` when wiring.)
+- [ ] If receiver-lifetime safety is required, replace custom `Signal` raw receiver pointers with RAII connection tokens or QObject-aware disconnection. The current precondition is documented in `signal.cppm`; `signal.emission` covers delivery only, not destruction safety.
 - [ ] Connect `action: new` → new workout (or a placeholder) and `action: quit` → close/quit.
 - [x] Wire the FTP `QSpinBox` `valueChanged` to `m_workout->setFtp(...)` and repaint/update.
 - [ ] Populate statistics labels (duration, TSS, intensity factor, average power, maximum power) — currently static/empty.
@@ -29,18 +30,18 @@
 ## Workout view / model
 - [ ] Call `WorkoutView::setMaxPower` / `setPowerStep` / `setMaxDuration` / `setDurationStep` (or derive them from the workout) so the plot uses actual workout data.
 - [ ] Recompute workout statistics on load/edit and on open/save.
-- [x] Guard against `WorkoutModel::onDataChanged` recursion (`clear()` → `buildTree()` → `appendRow` → `dataChanged` → `onDataChanged`); consider a re-entrancy flag or avoid rebuilding on `dataChanged`. — guard in place, covered by `model.recursionGuard`.
+- [x] Guard against `WorkoutModel::onDataChanged` recursion (`clear()` → `buildTree()` → `appendRow` → `dataChanged` → `onDataChanged`). — guard in place and covered by `model.recursionGuard` using a real `dataChanged` emission, explicit reentrant rebuild, and recursive tree comparison.
 - [ ] Refresh the model/view and statistics after open/save and after edits.
 
 ## Housekeeping / project
 - [ ] Fix `CMakeLists.txt` install rule: `install(TARGETS ${LIBRARY_NAME} ...)` — `LIBRARY_NAME` is undefined. Remove or define it.
 - [ ] Update template metadata/README (project description, homepage URL, setup instructions).
-- [x] Verify `coverage_target` works with Clang (`ninja -C build coverage_target`). — runs both test binaries fresh, merges, exports lcov for both; all artifacts land in the build dir.
-- [x] Resolve the remaining **pre-existing** clang-tidy warnings (was: workoutview 74, mainwindow 65, workoutcommon 24, workoutmodel 7 — 170 total; deferred by decision). Fixed across the codebase: magic numbers became named constants, unchecked `operator[]` became `.at()`, float axis loops became integer tick loops, non-const globals became `const`, and public data members moved behind accessors. `cppcoreguidelines-owning-memory` stays consolidated in the `qobjectptr` module (single justified suppression; the two remaining NOLINTs in `ui_tests.cppm` cover a non-QObject `QStandardItem` and a deliberate `delete`). A full clang-tidy sweep over all project files is warning-free; the only leftovers are 4 clang-analyzer dead-store warnings inside the external workoutlib library (separate project).
+- [x] Verify `coverage_target` works with Clang (`ninja -C build coverage_target`). — runs both test binaries fresh, merges profiles, and exports full plus production-only lcov and per-module line/branch reports into the build dir.
+- [x] Run clang-tidy on refactored production modules and new test modules; resolved new diagnostics. Legacy `ui_tests.cppm` and external WorkoutLib retain pre-existing style/analyzer warnings; no suppressions were added to hide them.
 - [ ] Populate or remove empty `testfiles/` and `.vscode/`.
 - [ ] Decide on mockups/Python tooling (`workout_editor_mockup.py`, `extract_uuid.py`, PNG) — keep, move, or remove.
 - [x] Consider removing `default.profraw` from the repo / gitignore it. — untracked, deleted, `*.profraw`/`*.profdata` ignored; all profile writes go to the build dir.
-- [x] Add a test for open/save or model editing; consider tests for the interval panel logic. — `file.openSaveRoundTrip`, `file.invalidZoneRejection`, and the interval-panel tests 12/13.
+- [x] Add editor file-workflow and model-editing tests. — `file.openSuccessSynchronizesEditor`, `file.failedOpenPreservesWorkout`, `file.cancellationAndSaveFailure`, `file.invalidZoneRejection`, `file.nestedHighZoneRejection`, and the interval-panel tests. Direct WorkoutLib serialization round-trip coverage remains a `../WorkoutLib` follow-up.
 
 ## Misc / unused
 - [ ] Remove/repurpose unused members (`m_scene`, `title`, `m_menu`, `initialView()` welcome text) or wire them.

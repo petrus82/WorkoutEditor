@@ -222,6 +222,11 @@ public:
            std::ostream &output = std::cout);
 
 private:
+  static std::expected<std::vector<std::string>, std::string>
+  parseFilters (const std::vector<std::string> &arguments);
+  int runTests (const std::vector<std::string> &filters,
+                std::ostream &output) const;
+
   std::vector<std::pair<std::string, TestFunction>> m_tests;
 };
 
@@ -245,17 +250,18 @@ inline void Registry::add (std::string_view name, TestFunction function)
 
 inline int Registry::run (int argc, char **argv, std::ostream &output)
 {
-  std::vector<std::string> arguments;
-  arguments.reserve (static_cast<std::size_t> (argc));
-  for (int index{ 0 }; index < argc; ++index)
+  const std::span<char *> arguments{ argv, static_cast<std::size_t> (argc) };
+  std::vector<std::string> argumentStrings;
+  argumentStrings.reserve (arguments.size ());
+  for (const char *argument : arguments)
     {
-      arguments.emplace_back (argv[index] == nullptr ? "" : argv[index]);
+      argumentStrings.emplace_back (argument == nullptr ? "" : argument);
     }
-  return run (arguments, output);
+  return run (argumentStrings, output);
 }
 
-inline int Registry::run (const std::vector<std::string> &arguments,
-                          std::ostream &output)
+inline std::expected<std::vector<std::string>, std::string>
+Registry::parseFilters (const std::vector<std::string> &arguments)
 {
   std::vector<std::string> filters;
   bool positionalOnly{ false };
@@ -263,7 +269,7 @@ inline int Registry::run (const std::vector<std::string> &arguments,
                                                       : std::size_t{ 1 } };
   for (std::size_t index{ firstArgument }; index < arguments.size (); ++index)
     {
-      const auto &argument{ arguments[index] };
+      const auto &argument{ arguments.at (index) };
       if (positionalOnly)
         {
           filters.push_back (argument);
@@ -278,10 +284,9 @@ inline int Registry::run (const std::vector<std::string> &arguments,
         {
           if (index + 1 == arguments.size ())
             {
-              output << "error: --filter requires a value\n";
-              return 2;
+              return std::unexpected ("--filter requires a value");
             }
-          filters.push_back (arguments[++index]);
+          filters.push_back (arguments.at (++index));
           continue;
         }
       if (argument.starts_with ("--filter="))
@@ -314,13 +319,28 @@ inline int Registry::run (const std::vector<std::string> &arguments,
         {
           continue;
         }
+      return std::unexpected (std::format (
+          "unexpected positional argument '{}'; use --filter or --",
+          argument));
+    }
+  return filters;
+}
 
-      output << std::format (
-          "error: unexpected positional argument '{}'; use --filter or --\n",
-          argument);
+inline int Registry::run (const std::vector<std::string> &arguments,
+                          std::ostream &output)
+{
+  const auto filters{ parseFilters (arguments) };
+  if (!filters)
+    {
+      output << std::format ("error: {}\n", filters.error ());
       return 2;
     }
+  return runTests (filters.value (), output);
+}
 
+inline int Registry::runTests (const std::vector<std::string> &filters,
+                               std::ostream &output) const
+{
   int runCount{ 0 };
   int passedCount{ 0 };
   int failedCount{ 0 };

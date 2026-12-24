@@ -5,6 +5,13 @@ import testregistry;
 import ui_test_fixtures;
 import workoutlib;
 
+namespace
+{
+constexpr Workouts::PowerType changedFtp{ 250 };
+constexpr Workouts::HrType changedMaxHeartRate{ 123 };
+constexpr std::size_t invalidIntervalRow{ 99 };
+}
+
 /** Registers tests for the reusable UI fixture itself. */
 export void registerFixtureTests ()
 {
@@ -21,13 +28,13 @@ export void registerFixtureTests ()
               = Workouts::TrainingData::instance ().getMaxHeartRate ();
           {
             MainWindowFixture fixture;
-            fixture.workout ()->setFtp (250);
-            fixture.workout ()->setMaxHeartRate (123);
-            checks.checkEq (Workouts::TrainingData::instance ().getFtp (), 250,
-                            "fixture can change FTP");
+            fixture.workout ()->setFtp (changedFtp);
+            fixture.workout ()->setMaxHeartRate (changedMaxHeartRate);
+            checks.checkEq (Workouts::TrainingData::instance ().getFtp (),
+                            changedFtp, "fixture can change FTP");
             checks.checkEq (
-                Workouts::TrainingData::instance ().getMaxHeartRate (), 123,
-                "fixture can change max heart rate");
+                Workouts::TrainingData::instance ().getMaxHeartRate (),
+                changedMaxHeartRate, "fixture can change max heart rate");
           }
           checks.checkEq (Workouts::TrainingData::instance ().getFtp (),
                           originalFtp,
@@ -51,7 +58,7 @@ export void registerFixtureTests ()
           checks.checkEq (fixture.selectedPath (),
                           (std::vector<std::size_t>{ 0, 0 }),
                           "selected path is preserved");
-          checks.checkTrue (!fixture.selectInterval ({ 99 }),
+          checks.checkTrue (!fixture.selectInterval ({ invalidIntervalRow }),
                             "invalid interval path is rejected");
           checks.requireTrue (fixture.selectIntensityUnit (
                                   Workouts::IntensityUnit::PercentFTP),

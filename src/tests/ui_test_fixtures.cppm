@@ -9,6 +9,12 @@ import workoutcommon;
 import workoutlib;
 import interval;
 
+namespace
+{
+constexpr double comparisonTolerance{ 1e-9 };
+constexpr int modalWatchdogIntervalMs{ 2000 };
+}
+
 export struct PowerValues
 {
   static constexpr Workouts::PowerType ftp{ 200 };
@@ -83,9 +89,9 @@ export int intensityUnitIndex (QComboBox &box, Workouts::IntensityUnit unit)
 { return box.findData (QVariant::fromValue (std::to_underlying (unit))); }
 
 export bool nearlyEqual (double left, double right)
-{ return std::abs (left - right) < 1e-9; }
+{ return std::abs (left - right) < comparisonTolerance; }
 
-class GlobalStateGuard
+export class GlobalStateGuard
 {
 public:
   GlobalStateGuard ()
@@ -94,6 +100,10 @@ public:
         }
   {
   }
+  GlobalStateGuard (const GlobalStateGuard &) = delete;
+  GlobalStateGuard &operator= (const GlobalStateGuard &) = delete;
+  GlobalStateGuard (GlobalStateGuard &&) = delete;
+  GlobalStateGuard &operator= (GlobalStateGuard &&) = delete;
 
   ~GlobalStateGuard ()
   {
@@ -171,7 +181,7 @@ withModalDialogResponder (QDialogButtonBox::StandardButton button,
   actionTimer.setSingleShot (true);
   actionTimer.setInterval (0);
   watchdog.setSingleShot (true);
-  watchdog.setInterval (2000);
+  watchdog.setInterval (modalWatchdogIntervalMs);
   actionTimer.start ();
   watchdog.start ();
   std::forward<Action> (action) ();
@@ -244,6 +254,8 @@ public:
 
   void saveFileAs (const std::optional<QString> &selectedFile)
   { MainWindowUITests::saveFileAs (m_window, selectedFile); }
+
+  void save () { MainWindowUITests::saveFile (m_window); }
 
   QString fileName () const { return MainWindowUITests::fileName (m_window); }
   IntensityBasis intensityBasis () const

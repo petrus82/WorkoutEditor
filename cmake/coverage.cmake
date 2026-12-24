@@ -17,6 +17,10 @@ set(COVERAGE_RAW_FILE     "${CMAKE_BINARY_DIR}/default.profraw")
 set(UI_TESTS_RAW_FILE     "${CMAKE_BINARY_DIR}/ui_tests.profraw")
 set(COVERAGE_DATA_FILE    "${CMAKE_BINARY_DIR}/default.profdata")
 set(COVERAGE_OUT          "${CMAKE_BINARY_DIR}/lcov.info")
+set(PRODUCTION_COVERAGE_OUT "${CMAKE_BINARY_DIR}/production_lcov.info")
+set(PRODUCTION_REPORT_OUT   "${CMAKE_BINARY_DIR}/production_coverage.txt")
+# Only direct production module units: exclude src/tests and WorkoutLib.
+set(PRODUCTION_SOURCE_REGEX "${CMAKE_CURRENT_SOURCE_DIR}/src/[^/]+\\.cppm$")
 
 # Run both test binaries with LLVM_PROFILE_FILE set so instrumentation writes
 # profraw data into the build directory. UiTests runs offscreen (no display).
@@ -38,7 +42,8 @@ add_custom_target(coverage_merge
     VERBATIM
 )
 
-# Generate lcov data covering both test binaries.
+# Generate full and production-only lcov data plus a per-file text report.
+# The production regex excludes src/tests and all external WorkoutLib modules.
 add_custom_target(coverage_export
     DEPENDS coverage_merge
     COMMAND "${LLVM_COV_EXECUTABLE}" export
@@ -47,7 +52,22 @@ add_custom_target(coverage_export
         --object=$<TARGET_FILE:UiTests>
         --instr-profile=${COVERAGE_DATA_FILE}
         > ${COVERAGE_OUT}
-    BYPRODUCTS "${COVERAGE_OUT}"
+    COMMAND "${LLVM_COV_EXECUTABLE}" export
+        --format=lcov
+        --object=$<TARGET_FILE:Tests>
+        --object=$<TARGET_FILE:UiTests>
+        --instr-profile=${COVERAGE_DATA_FILE}
+        --include-filename-regex=${PRODUCTION_SOURCE_REGEX}
+        > ${PRODUCTION_COVERAGE_OUT}
+    COMMAND "${LLVM_COV_EXECUTABLE}" report
+        --object=$<TARGET_FILE:Tests>
+        --object=$<TARGET_FILE:UiTests>
+        --instr-profile=${COVERAGE_DATA_FILE}
+        --show-branch-summary
+        --include-filename-regex=${PRODUCTION_SOURCE_REGEX}
+        > ${PRODUCTION_REPORT_OUT}
+    BYPRODUCTS "${COVERAGE_OUT}" "${PRODUCTION_COVERAGE_OUT}"
+               "${PRODUCTION_REPORT_OUT}"
     VERBATIM
 )
 

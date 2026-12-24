@@ -10,14 +10,20 @@ import interval;
 
 namespace
 {
+constexpr Workouts::PowerType fileFtp{ 200 };
+constexpr Workouts::PowerType fileLowIntensity{ 100 };
+constexpr Workouts::PowerType fileHighIntensity{ 200 };
+constexpr int fileDurationSeconds{ 60 };
+
 Workouts::Workout makeFileWorkout ()
 {
   using namespace Workouts;
   Workout workout{ "File workflow", "Editor integration fixture." };
-  workout.setFtp (200);
-  workout.addInterval (
-      Interval{ Intensity{ IntensityPair{ 100, 200 }, IntensityUnit::Watts },
-                std::chrono::seconds{ 60 } });
+  workout.setFtp (fileFtp);
+  workout.addInterval (Interval{
+      Intensity{ IntensityPair{ fileLowIntensity, fileHighIntensity },
+                 IntensityUnit::Watts },
+      std::chrono::seconds{ fileDurationSeconds } });
   return workout;
 }
 
@@ -66,7 +72,7 @@ export void registerFileWorkflowTests ()
                             "open clears the editor selection");
           checks.checkTrue (fixture.intensityBasis () == IntensityBasis::Power,
                             "open synchronizes the power basis");
-          checks.checkEq (fixture.capacitySpinBox ()->value (), 200,
+          checks.checkEq (fixture.capacitySpinBox ()->value (), fileFtp,
                           "open synchronizes FTP capacity");
           checks.checkEq (fixture.durationUnitBox ()->currentIndex (), 0,
                           "open synchronizes duration units to seconds");
@@ -153,5 +159,43 @@ export void registerFileWorkflowTests ()
           checks.checkEq (fixture.fileName (),
                           QString::fromStdString (savePath.string ()),
                           "failed save preserves the previous filename");
+        });
+
+  registry.add (
+      "file.saveExistingFilename",
+      [] (testing::FailureCollector &checks)
+        {
+          QTemporaryDir directory;
+          checks.requireTrue (directory.isValid (),
+                              "temporary directory is available");
+          MainWindowFixture fixture;
+          checks.requireTrue (
+              fixture.loadWorkout (makeFileWorkout ()).has_value (),
+              "workout is loaded before direct save");
+          const auto filePath{ temporaryPath (directory, "existing.plan") };
+          const auto expectedName{ QString::fromStdString (
+              filePath.string ()) };
+          fixture.saveFileAs (expectedName);
+          checks.checkEq (fixture.fileName (), expectedName,
+                          "save-as establishes the direct-save filename");
+
+          const auto directResult{ withModalDialogResponder (
+              QDialogButtonBox::Ok, [&fixture] { fixture.save (); }) };
+          checks.checkTrue (!directResult.dialogSeen && !directResult.failed,
+                            "direct save succeeds without an error dialog");
+          checks.checkTrue (std::filesystem::exists (filePath),
+                            "direct save writes the existing filename");
+
+          checks.requireTrue (std::filesystem::remove (filePath),
+                              "direct-save fixture file can be replaced");
+          checks.requireTrue (std::filesystem::create_directory (filePath),
+                              "directory forces a direct-save failure");
+          const auto failureResult{ withModalDialogResponder (
+              QDialogButtonBox::Ok, [&fixture] { fixture.save (); }) };
+          checks.checkTrue (failureResult.dialogSeen && failureResult.clicked
+                                && !failureResult.failed,
+                            "direct-save failure dialog is answered");
+          checks.checkEq (fixture.fileName (), expectedName,
+                          "direct-save failure preserves the filename");
         });
 }

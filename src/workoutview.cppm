@@ -153,74 +153,7 @@ protected:
         Qt::AlignHCenter | Qt::AlignTop, QString ("Minutes"));
     painter.setFont (m_standardFont);
 
-    // ---- intervals as filled boxes ----
-    double xStart = 0;
-    const auto *selected{ selectedInterval () };
-    if (m_workout != nullptr)
-      {
-        const auto intervals{ m_workout->getIntervals () };
-        for (const auto &interval : intervals)
-          {
-            // Get position of parent and subIntervals to draw repeats
-            // Position of the parent interval itself.
-            const double parentStart = xStart;
-
-            // end positions of each repeat block
-            std::vector<double> endPositions;
-
-            std::ptrdiff_t block{ 0 };
-            auto blocks{ calculateBlockEnds (interval.getRepeats ()) };
-
-            for (const auto &subInterval : interval)
-              {
-                double minutes = intervalDuration (subInterval);
-
-                const double watt = intervalIntensity (subInterval);
-                // A failed conversion (heart-rate unit or unset FTP) keeps the
-                // zone-1 fallback; a zone outside the known range is a
-                // developer error, because files with invalid zones are
-                // rejected at open.
-                QColor fill{ zoneColors.first () };
-                if (const auto pwZone{
-                        subInterval.getIntensity ().getPowerZone (Level::Low),
-                    };
-                    pwZone)
-                  {
-                    const auto zone{ static_cast<qsizetype> (*pwZone) };
-                    if (zone < 1 || zone > zoneColors.size ())
-                      {
-                        std::terminate ();
-                      }
-                    fill = zoneColors.at (zone - 1);
-                  }
-                const double x0 = getX (xStart);
-                const double x1 = getX (xStart + minutes);
-                const double yTop = getY (watt);
-                if (selected != nullptr && &subInterval == selected)
-                  {
-                    QPen pen (Qt::white);
-                    pen.setWidth (3);
-                    painter.setPen (pen);
-                  }
-                else
-                  {
-                    painter.setPen (Qt::lightGray);
-                  }
-                painter.setBrush (fill);
-                painter.drawRect (QRectF (x0, yTop, x1 - x0, getY (0) - yTop));
-
-                xStart += minutes;
-
-                // Check if an end of a repeat block has been hit
-                if (isEndOfBlock (blocks, ++block))
-                  {
-                    endPositions.emplace_back (xStart);
-                  }
-              }
-            drawRepeats (painter, &interval, parentStart, endPositions,
-                         m_margin);
-          }
-      }
+    paintIntervals (painter);
   }
 
   void mousePressEvent (QMouseEvent *event) override
@@ -248,6 +181,64 @@ protected:
   }
 
 private:
+  void paintIntervals (QPainter &painter)
+  {
+    double xStart = 0;
+    const auto *selected{ selectedInterval () };
+    if (m_workout == nullptr)
+      {
+        return;
+      }
+    const auto intervals{ m_workout->getIntervals () };
+    for (const auto &interval : intervals)
+      {
+        const double parentStart = xStart;
+        std::vector<double> endPositions;
+        std::ptrdiff_t block{ 0 };
+        auto blocks{ calculateBlockEnds (interval.getRepeats ()) };
+
+        for (const auto &subInterval : interval)
+          {
+            const double minutes = intervalDuration (subInterval);
+            const double watt = intervalIntensity (subInterval);
+            QColor fill{ zoneColors.first () };
+            if (const auto pwZone{
+                    subInterval.getIntensity ().getPowerZone (Level::Low),
+                };
+                pwZone)
+              {
+                const auto zone{ static_cast<qsizetype> (*pwZone) };
+                if (zone < 1 || zone > zoneColors.size ())
+                  {
+                    std::terminate ();
+                  }
+                fill = zoneColors.at (zone - 1);
+              }
+            const double x0 = getX (xStart);
+            const double x1 = getX (xStart + minutes);
+            const double yTop = getY (watt);
+            if (selected != nullptr && &subInterval == selected)
+              {
+                QPen pen (Qt::white);
+                pen.setWidth (3);
+                painter.setPen (pen);
+              }
+            else
+              {
+                painter.setPen (Qt::lightGray);
+              }
+            painter.setBrush (fill);
+            painter.drawRect (QRectF (x0, yTop, x1 - x0, getY (0) - yTop));
+            xStart += minutes;
+            if (isEndOfBlock (blocks, ++block))
+              {
+                endPositions.emplace_back (xStart);
+              }
+          }
+        drawRepeats (painter, &interval, parentStart, endPositions, m_margin);
+      }
+  }
+
   static std::vector<std::ptrdiff_t>
   calculateBlockEnds (const Repeats &repeats)
   {

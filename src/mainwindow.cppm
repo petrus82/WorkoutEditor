@@ -1108,10 +1108,10 @@ private:
       }
     auto *interval{ *selected };
     auto intensity{ interval->getIntensity () };
-    const auto convertedLow{ convertIntensityToUnit (intensity, unit,
-                                                     Workouts::Level::Low) };
-    const auto convertedHigh{ convertIntensityToUnit (intensity, unit,
-                                                      Workouts::Level::High) };
+    const auto convertedLow
+        = convertIntensityToUnit (intensity, unit, Workouts::Level::Low);
+    const auto convertedHigh
+        = convertIntensityToUnit (intensity, unit, Workouts::Level::High);
     if (!convertedLow || !convertedHigh)
       {
         return;
@@ -1207,8 +1207,8 @@ private:
       {
         return;
       }
-    const auto highTarget{ interval->getIntensity ().getTarget (
-        Workouts::Level::High) };
+    const auto highTarget
+        = interval->getIntensity ().getTarget (Workouts::Level::High);
     interval->setIntensity (Workouts::Intensity{
         Workouts::IntensityPair{ static_cast<std::uint16_t> (value),
                                  highTarget },
@@ -1591,6 +1591,8 @@ public:
   static void saveFileAs (MainWindowUI &window,
                           const std::optional<QString> &selectedFile)
   { window.saveFileAsSelected (selectedFile); }
+
+  static void saveFile (MainWindowUI &window) { window.saveFile (); }
 
   static QString fileName (const MainWindowUI &window)
   { return window.m_fileName; }
