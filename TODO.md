@@ -19,13 +19,13 @@
 - [ ] Wire name `QLineEdit` and notes `QPlainTextEdit` to `m_workout` (set name/notes) and update the model.
 
 ## Interval panel
-- [ ] Populate `subIntervalList` and `repeatList` models.
-- [ ] Populate `repeatBegin`/`repeatEnd` ComboBoxes with sub-interval indices.
+- [x] Populate `subIntervalList` and `repeatList` models. — Populated on selection from the selected interval's sub-intervals/repeats. Covered by `repeat.beginEndAvailability` / `repeat.treeDisplay` / `repeat.removeRepeat`.
+- [x] Populate `repeatBegin`/`repeatEnd` ComboBoxes with sub-interval indices. — The parent interval is always offered (anchor -1), followed by one entry per sub-interval (0-based anchors); item data carries the `Repeat::begin`/`end` anchor. Covered by `repeat.beginEndAvailability`.
 - [x] Connect Add/Remove sub-interval buttons (add/remove sub-intervals from the workout; populate/reset remove button state).
-- [ ] Connect Add/Remove repeat buttons (add/remove repeats for the interval; enable/disable Remove based on selection).
+- [x] Connect Add/Remove repeat buttons (add/remove repeats for the interval; enable/disable Remove based on selection). — Add writes `Repeat{begin, end, times}` from the panel to the selected interval; Remove deletes the repeat selected in the repeat list. Covered by `repeat.addWritesToWorkout` / `repeat.timesSemantics` / `repeat.sequenceInView` / `repeat.removeRepeat`.
 - [ ] Add valueChanged slots for `intensityValue` / `durationValue` / `subIntervalIntensity` / `subIntervalDuration` to apply edits to the selected interval.
 - [x] Handle unit changes with value conversion. — Units moved to the toolbar (workout-wide: intensity/duration unit combos + workout-type combo beside the capacity spinbox). Intensity conversion runs through the workoutlib getters (`getPercentFTP` etc.); the duration spinboxes are `QDoubleSpinBox` so minutes are fractional (45 s = 0.75 min) and display-only (the model keeps seconds). The workout type (power/heart rate) filters the intensity units and rebinds the capacity spinbox FTP ↔ Max HR, asking for confirmation before erasing intervals. Covered by `mainwindow.unitControlsInToolbar` / `intensityUnitConversion` / `durationUnitConversion` / `workoutTypeBasis` / `workoutTypeConfirmation`.
-- [ ] Handle `repeatTimes` SpinBox (write to repeat; update model/view).
+- [ ] Handle `repeatTimes` SpinBox (write to repeat; update model/view). — The spinbox feeds Add (`repeat.timesSemantics` covers times=2 repeating twice and times=1 showing the sequence once); live editing of an existing repeat's times is still open.
 
 ## Workout view / model
 - [ ] Call `WorkoutView::setMaxPower` / `setPowerStep` / `setMaxDuration` / `setDurationStep` (or derive them from the workout) so the plot uses actual workout data.

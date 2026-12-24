@@ -88,6 +88,19 @@ export Workouts::Workout makeHeartRateWorkout ()
 export int intensityUnitIndex (QComboBox &box, Workouts::IntensityUnit unit)
 { return box.findData (QVariant::fromValue (std::to_underlying (unit))); }
 
+// Selects the repeat-boundary item carrying the given anchor index
+// (-1 for the parent interval, 0.. for sub-intervals).
+export bool selectRepeatBoundary (QComboBox &box, int anchorIndex)
+{
+  const int row{ box.findData (anchorIndex) };
+  if (row < 0)
+    {
+      return false;
+    }
+  box.setCurrentIndex (row);
+  return true;
+}
+
 export bool nearlyEqual (double left, double right)
 { return std::abs (left - right) < comparisonTolerance; }
 
@@ -234,6 +247,20 @@ public:
   { return MainWindowUITests::addSubIntervalButton (m_window); }
   QPushButton *removeSubIntervalButton () noexcept
   { return MainWindowUITests::removeSubIntervalButton (m_window); }
+  QListView *subIntervalList () noexcept
+  { return MainWindowUITests::subIntervalList (m_window); }
+  QComboBox *repeatBegin () noexcept
+  { return MainWindowUITests::repeatBegin (m_window); }
+  QComboBox *repeatEnd () noexcept
+  { return MainWindowUITests::repeatEnd (m_window); }
+  QSpinBox *repeatTimes () noexcept
+  { return MainWindowUITests::repeatTimes (m_window); }
+  QPushButton *addRepeatButton () noexcept
+  { return MainWindowUITests::addRepeatButton (m_window); }
+  QPushButton *removeRepeatButton () noexcept
+  { return MainWindowUITests::removeRepeatButton (m_window); }
+  QListView *repeatList () noexcept
+  { return MainWindowUITests::repeatList (m_window); }
   QAction *removeIntervalAction () noexcept
   { return MainWindowUITests::removeIntervalAction (m_window); }
 

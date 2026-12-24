@@ -166,6 +166,10 @@ public:
     m_durationUnitBox = getQtObjectPtr<QComboBox> ();
     m_durationUnitBox->addItem (QObject::tr ("Seconds"), 0);
     m_durationUnitBox->addItem (QObject::tr ("Minutes"), 1);
+    // Minutes is the default duration display unit. Set before the
+    // connection so the handler does not run against the not-yet-built
+    // panel spinboxes.
+    m_durationUnitBox->setCurrentIndex (minutesDurationUnitIndex);
     QObject::connect (m_durationUnitBox, &QComboBox::currentIndexChanged, this,
                       &MainWindowUI::onDurationUnitChanged);
 
@@ -495,8 +499,8 @@ public:
 
     auto *durationValue = getQtObjectPtr<QDoubleSpinBox> (durationGroup);
     m_durationValue = durationValue;
-    configureDurationSpinbox (*durationValue, false);
-    durationValue->setValue (defaultDurationSeconds);
+    configureDurationSpinbox (*durationValue, durationInMinutes ());
+    durationValue->setValue (defaultDurationValue ());
     QObject::connect (durationValue, &QDoubleSpinBox::valueChanged, this,
                       &MainWindowUI::onDurationChanged);
     durationLayout->addRow (tr ("Duration"), durationValue);
@@ -510,6 +514,9 @@ public:
     m_subIntervalIntensity = subIntervalIntensity;
     subIntervalIntensity->setRange (1, intensityMaxValue);
     subIntervalIntensity->setSuffix (" " + m_intensityUnitBox->currentText ());
+    // Sub-intervals default to the standard intensity (100 in the current
+    // unit, percent FTP by default).
+    subIntervalIntensity->setValue (defaultIntensity);
     subIntervalLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Intensity")), 0,
                                   0);
     subIntervalLayout->addWidget (subIntervalIntensity, 0, 1);
@@ -517,7 +524,9 @@ public:
     auto *subIntervalDuration
         = getQtObjectPtr<QDoubleSpinBox> (subIntervalGroup);
     m_subIntervalDuration = subIntervalDuration;
-    configureDurationSpinbox (*subIntervalDuration, false);
+    configureDurationSpinbox (*subIntervalDuration, durationInMinutes ());
+    // Sub-intervals default to one minute (60 s in the current unit).
+    subIntervalDuration->setValue (defaultDurationValue ());
     subIntervalLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Duration")), 1,
                                   0);
     subIntervalLayout->addWidget (subIntervalDuration, 1, 1);
@@ -535,10 +544,11 @@ public:
     QObject::connect (removeSubIntervalButton, &QPushButton::clicked, this,
                       &MainWindowUI::removeSubIntervalAction);
     subIntervalLayout->addWidget (removeSubIntervalButton, 2, 1);
-    auto *subIntervalList = getQtObjectPtr<QListView> (subIntervalGroup);
-    subIntervalList->setModel (
-        getQtObjectPtr<QStandardItemModel> (subIntervalList));
-    subIntervalLayout->addWidget (subIntervalList, 3, 0, 1, 2);
+    m_subIntervalList = getQtObjectPtr<QListView> (subIntervalGroup);
+    m_subIntervalListModel
+        = getQtObjectPtr<QStandardItemModel> (m_subIntervalList);
+    m_subIntervalList->setModel (m_subIntervalListModel);
+    subIntervalLayout->addWidget (m_subIntervalList, 3, 0, 1, 2);
     intervalLayout->addWidget (subIntervalGroup);
 
     auto *repeatGroup
@@ -550,24 +560,36 @@ public:
         repeatDetailMargin, repeatDetailMargin, repeatDetailMargin,
         repeatDetailMargin);
     repeatDetailLayout->setVerticalSpacing (repeatDetailSpacing);
-    auto *repeatBegin = getQtObjectPtr<QComboBox> (repeatGroup);
-    auto *repeatEnd = getQtObjectPtr<QComboBox> (repeatGroup);
-    auto *repeatTimes = getQtObjectPtr<QSpinBox> (repeatGroup);
-    repeatTimes->setRange (1, maxRepeatCount);
-    repeatDetailLayout->addRow (tr ("Begin"), repeatBegin);
-    repeatDetailLayout->addRow (tr ("End"), repeatEnd);
-    repeatDetailLayout->addRow (tr ("Times"), repeatTimes);
+    m_repeatBegin = getQtObjectPtr<QComboBox> (repeatGroup);
+    m_repeatEnd = getQtObjectPtr<QComboBox> (repeatGroup);
+    m_repeatTimes = getQtObjectPtr<QSpinBox> (repeatGroup);
+    m_repeatTimes->setRange (1, maxRepeatCount);
+    repeatDetailLayout->addRow (tr ("Begin"), m_repeatBegin);
+    repeatDetailLayout->addRow (tr ("End"), m_repeatEnd);
+    repeatDetailLayout->addRow (tr ("Times"), m_repeatTimes);
     repeatLayout->addLayout (repeatDetailLayout, 0, 0, 1, 0);
     auto *addRepeatButton
         = getQtObjectPtr<QPushButton> (tr ("&Add"), repeatGroup);
+    m_addRepeatButton = addRepeatButton;
+    QObject::connect (addRepeatButton, &QPushButton::clicked, this,
+                      &MainWindowUI::addRepeatAction);
     repeatLayout->addWidget (addRepeatButton, 1, 0);
     auto *removeRepeatButton
         = getQtObjectPtr<QPushButton> (tr ("&Remove"), repeatGroup);
+    m_removeRepeatButton = removeRepeatButton;
     removeRepeatButton->setEnabled (false);
+    QObject::connect (removeRepeatButton, &QPushButton::clicked, this,
+                      &MainWindowUI::removeRepeatAction);
     repeatLayout->addWidget (removeRepeatButton, 1, 1);
-    auto *repeatList = getQtObjectPtr<QListView> (repeatGroup);
-    repeatList->setModel (getQtObjectPtr<QStandardItemModel> (repeatList));
-    repeatLayout->addWidget (repeatList, 2, 0, 1, 2);
+    m_repeatList = getQtObjectPtr<QListView> (repeatGroup);
+    m_repeatListModel = getQtObjectPtr<QStandardItemModel> (m_repeatList);
+    m_repeatList->setModel (m_repeatListModel);
+    repeatLayout->addWidget (m_repeatList, 2, 0, 1, 2);
+    // The Remove button follows the repeat list selection; the state
+    // handler takes no arguments, so the selection payload is dropped.
+    QObject::connect (m_repeatList->selectionModel (),
+                      &QItemSelectionModel::selectionChanged, this,
+                      &MainWindowUI::updateButtonStates);
     intervalLayout->addWidget (repeatGroup);
 
     // Keep sections at the top instead of stretching them vertically.
@@ -673,7 +695,8 @@ private:
     populateIntensityUnitBox ();
     {
       QSignalBlocker blocker{ m_durationUnitBox };
-      m_durationUnitBox->setCurrentIndex (0);
+      // Files carry no units: reset to the default display unit.
+      m_durationUnitBox->setCurrentIndex (minutesDurationUnitIndex);
     }
     m_previousIntensityUnit
         = currentIntensityUnit ().value_or (m_previousIntensityUnit);
@@ -911,13 +934,82 @@ private:
 
     // Duration display follows the global duration unit; the model always
     // stores seconds.
-    const bool inMinutes{ m_durationUnitBox->currentIndex () == 1 };
+    const bool inMinutes{ durationInMinutes () };
     const auto seconds{ interval->getDuration ().count () };
     m_durationValue->setValue (inMinutes ? static_cast<double> (seconds)
                                                / secondsPerMinute
                                          : static_cast<double> (seconds));
 
+    populateSubIntervalList (interval);
+    populateRepeatControls (interval);
     m_populatingFields = false;
+  }
+
+  // Lists the selected interval's sub-intervals in the panel's list view.
+  void populateSubIntervalList (const Workouts::Interval *interval)
+  {
+    m_subIntervalListModel->clear ();
+    if (interval == nullptr)
+      {
+        return;
+      }
+    const auto &subIntervals{ interval->getSubIntervals () };
+    for (std::size_t index{ 0 }; index < subIntervals.size (); ++index)
+      {
+        QStandardItem *item
+            = new QStandardItem (tr ("Sub-interval %1").arg (index + 1));
+        item->setEditable (false);
+        m_subIntervalListModel->appendRow (item);
+      }
+  }
+
+  // Populates the repeat boundary combos: the parent interval is always a
+  // valid anchor (index -1), followed by one entry per sub-interval. The
+  // item data carries the anchor index that Repeat::begin/end expect.
+  void populateRepeatControls (Workouts::Interval *interval)
+  {
+    m_repeatBegin->clear ();
+    m_repeatEnd->clear ();
+    const auto parentText{ tr ("Parent interval") };
+    m_repeatBegin->addItem (parentText, parentRepeatIndex);
+    m_repeatEnd->addItem (parentText, parentRepeatIndex);
+    const auto &subIntervals{ interval->getSubIntervals () };
+    for (std::size_t index{ 0 }; index < subIntervals.size (); ++index)
+      {
+        const auto text{ tr ("Sub-interval %1").arg (index + 1) };
+        m_repeatBegin->addItem (text, static_cast<int> (index));
+        m_repeatEnd->addItem (text, static_cast<int> (index));
+      }
+    m_repeatTimes->setValue (defaultRepeatTimes);
+    populateRepeatList (interval);
+  }
+
+  // Lists the selected interval's repeats. The row order matches the
+  // workout's repeat order, so the selected row is the repeat's index.
+  void populateRepeatList (const Workouts::Interval *interval)
+  {
+    m_repeatListModel->clear ();
+    if (interval == nullptr)
+      {
+        return;
+      }
+    const auto &repeats{ interval->getRepeats () };
+    for (const auto &repeat : repeats)
+      {
+        auto *item{ new QStandardItem (tr ("Repeat %0x").arg (repeat.times)) };
+        item->setEditable (false);
+        m_repeatListModel->appendRow (item);
+      }
+  }
+
+  bool hasRepeatSelection () const
+  {
+    if (m_repeatList == nullptr)
+      {
+        return false;
+      }
+    const auto *selection{ m_repeatList->selectionModel () };
+    return selection != nullptr && selection->hasSelection ();
   }
 
   void updateButtonStates ()
@@ -928,6 +1020,8 @@ private:
     m_removeSubIntervalButton->setEnabled (isInterval
                                            && m_selectedPath.size () >= 2);
     m_addSubIntervalButton->setEnabled (isInterval);
+    m_addRepeatButton->setEnabled (isInterval);
+    m_removeRepeatButton->setEnabled (isInterval && hasRepeatSelection ());
   }
 
   // --- Mutation actions (writes go through the workoutlib public API) ---
@@ -1047,6 +1141,11 @@ private:
         addUnit (Workouts::IntensityUnit::PercentFTP, QObject::tr ("\% FTP"));
         addUnit (Workouts::IntensityUnit::PowerZone,
                  QObject::tr ("Power Zone"));
+        // Percent FTP is the default intensity unit for power workouts;
+        // the item was just added, so findData always resolves it.
+        m_intensityUnitBox->setCurrentIndex (
+            m_intensityUnitBox->findData (QVariant::fromValue (
+                std::to_underlying (Workouts::IntensityUnit::PercentFTP))));
       }
     else if (m_workout->getMaxHeartRate () > 0)
       {
@@ -1227,7 +1326,7 @@ private:
   // the unit converts the shown values (45 s <-> 0.75 min).
   void onDurationUnitChanged ()
   {
-    const bool inMinutes{ m_durationUnitBox->currentIndex () == 1 };
+    const bool inMinutes{ durationInMinutes () };
     const double previousDuration{ m_durationValue->value () };
     const double previousSubDuration{ m_subIntervalDuration->value () };
     m_populatingFields = true;
@@ -1240,6 +1339,22 @@ private:
         inMinutes ? previousSubDuration / secondsPerMinute
                   : previousSubDuration * secondsPerMinute);
     m_populatingFields = false;
+  }
+
+  // The duration unit combo stores 0 for seconds and 1 for minutes; the
+  // item index of the minutes entry.
+  static constexpr int minutesDurationUnitIndex{ 1 };
+
+  bool durationInMinutes () const
+  { return m_durationUnitBox->currentIndex () == minutesDurationUnitIndex; }
+
+  // The panel's duration inputs default to 60 s, displayed in the current
+  // unit (1.00 min with the default minutes unit).
+  double defaultDurationValue () const
+  {
+    return durationInMinutes () ? static_cast<double> (defaultDurationSeconds)
+                                      / secondsPerMinute
+                                : static_cast<double> (defaultDurationSeconds);
   }
 
   static void configureDurationSpinbox (QDoubleSpinBox &spinbox,
@@ -1272,7 +1387,7 @@ private:
         return;
       }
     auto *interval{ *selected };
-    const bool inMinutes{ m_durationUnitBox->currentIndex () == 1 };
+    const bool inMinutes{ durationInMinutes () };
     const auto seconds = inMinutes ? std::lround (value * secondsPerMinute)
                                    : static_cast<long long> (value);
     interval->setDuration (std::chrono::seconds (seconds));
@@ -1338,7 +1453,7 @@ private:
       {
         return;
       }
-    const bool inMinutes{ m_durationUnitBox->currentIndex () == 1 };
+    const bool inMinutes{ durationInMinutes () };
     const auto seconds
         = inMinutes ? std::lround (m_subIntervalDuration->value ()
                                    * secondsPerMinute)
@@ -1378,6 +1493,72 @@ private:
       }
     refreshModelAndView ();
     clearIntervalSelection ();
+  }
+
+  // Adds the repeat configured in the panel (Begin, End, Times) to the
+  // selected interval. The boundary anchors come from the combos' item
+  // data: -1 is the parent interval, 0.. are sub-interval indices.
+  void addRepeatAction ()
+  {
+    const auto selected{ selectedInterval () };
+    if (!selected)
+      {
+        return;
+      }
+    auto *interval{ *selected };
+    const auto begin{ m_repeatBegin->currentData ().toInt () };
+    const auto end{ m_repeatEnd->currentData ().toInt () };
+    const auto times{ static_cast<unsigned int> (m_repeatTimes->value ()) };
+    // A begin above end would make the library throw; ignore such a
+    // selection instead. The combos only offer anchors within the
+    // interval's sub-interval range, so no further validation is needed.
+    if (begin > end)
+      {
+        return;
+      }
+    interval->addRepeat (Workouts::Repeat{
+        .begin = begin,
+        .end = end,
+        .times = times,
+    });
+    refreshModelAndView ();
+    // Re-select the interval so the panel reflects the new repeat.
+    selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
+  }
+
+  // Removes the repeat selected in the panel's repeat list from the
+  // selected interval.
+  void removeRepeatAction ()
+  {
+    const auto selected{ selectedInterval () };
+    if (!selected)
+      {
+        return;
+      }
+    auto *interval{ *selected };
+    auto *const selection{ m_repeatList->selectionModel () };
+    if (selection == nullptr || !selection->hasSelection ())
+      {
+        return;
+      }
+    const auto indexes{ selection->selectedIndexes () };
+    if (indexes.isEmpty ())
+      {
+        return;
+      }
+    // The list rows follow the workout's repeat order, so the row is the
+    // repeat's index. removeRepeat throws on an invalid index; the bounds
+    // check rules that out.
+    const auto rowIndex{ indexes.first ().row () };
+    const auto repeatIndex{ static_cast<std::size_t> (rowIndex) };
+    if (repeatIndex >= interval->getRepeats ().size ())
+      {
+        return;
+      }
+    interval->removeRepeat (static_cast<std::ptrdiff_t> (repeatIndex));
+    refreshModelAndView ();
+    // Re-select the interval so the panel reflects the removal.
+    selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
   }
 
   void refreshModelAndView ()
@@ -1450,6 +1631,10 @@ private:
   static constexpr int maxDurationSeconds{ 3600 };
   static constexpr int maxDurationMinutes{ 60 };
   static constexpr int maxRepeatCount{ 100 };
+  // Repeat boundary anchor for the parent interval (mirrors the library's
+  // PARENT_INDEX); sub-intervals are anchored by 0-based indices.
+  static constexpr int parentRepeatIndex{ -1 };
+  static constexpr int defaultRepeatTimes{ 1 };
   const QFont titleFont{ "Adwaita sans", 14, QFont::DemiBold };
 
   QFont title;
@@ -1478,6 +1663,15 @@ private:
   QDoubleSpinBox *m_subIntervalDuration{ nullptr };
   QPushButton *m_addSubIntervalButton{ nullptr };
   QPushButton *m_removeSubIntervalButton{ nullptr };
+  QListView *m_subIntervalList{ nullptr };
+  QStandardItemModel *m_subIntervalListModel{ nullptr };
+  QComboBox *m_repeatBegin{ nullptr };
+  QComboBox *m_repeatEnd{ nullptr };
+  QSpinBox *m_repeatTimes{ nullptr };
+  QPushButton *m_addRepeatButton{ nullptr };
+  QPushButton *m_removeRepeatButton{ nullptr };
+  QListView *m_repeatList{ nullptr };
+  QStandardItemModel *m_repeatListModel{ nullptr };
   QAction *m_removeIntervalAction{ nullptr };
 
   // Current selection: the interval path (top-level index followed by
@@ -1579,6 +1773,27 @@ public:
 
   static QPushButton *removeSubIntervalButton (MainWindowUI &window)
   { return window.m_removeSubIntervalButton; }
+
+  static QListView *subIntervalList (MainWindowUI &window)
+  { return window.m_subIntervalList; }
+
+  static QComboBox *repeatBegin (MainWindowUI &window)
+  { return window.m_repeatBegin; }
+
+  static QComboBox *repeatEnd (MainWindowUI &window)
+  { return window.m_repeatEnd; }
+
+  static QSpinBox *repeatTimes (MainWindowUI &window)
+  { return window.m_repeatTimes; }
+
+  static QPushButton *addRepeatButton (MainWindowUI &window)
+  { return window.m_addRepeatButton; }
+
+  static QPushButton *removeRepeatButton (MainWindowUI &window)
+  { return window.m_removeRepeatButton; }
+
+  static QListView *repeatList (MainWindowUI &window)
+  { return window.m_repeatList; }
 
   static QAction *removeIntervalAction (MainWindowUI &window)
   { return window.m_removeIntervalAction; }

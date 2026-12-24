@@ -74,8 +74,8 @@ export void registerFileWorkflowTests ()
                             "open synchronizes the power basis");
           checks.checkEq (fixture.capacitySpinBox ()->value (), fileFtp,
                           "open synchronizes FTP capacity");
-          checks.checkEq (fixture.durationUnitBox ()->currentIndex (), 0,
-                          "open synchronizes duration units to seconds");
+          checks.checkEq (fixture.durationUnitBox ()->currentIndex (), 1,
+                          "open synchronizes duration units to minutes");
         });
 
   registry.add (

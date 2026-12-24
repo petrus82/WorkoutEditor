@@ -8,6 +8,7 @@ import fixture_tests;
 import ui_test_fixtures;
 import workout_type_tests;
 import file_workflow_tests;
+import repeat_tests;
 import mainwindow;
 import workoutmodel;
 import workoutview;
@@ -54,10 +55,13 @@ const constexpr std::uint16_t zoneAboveRange{ 8 };
 
 // Unit-conversion fixtures. Power workout: FTP 200 (PowerValues::ftp),
 // interval zero 100-200 W. 100 W is 50 %FTP and lies in power zone 1
-// (0-54 %FTP); interval one spans 50-100 %FTP and displays as 100 W in the
-// default watts unit. Editing interval zero to 60 %FTP writes 120 W.
+// (0-54 %FTP); interval one spans 50-100 %FTP and displays as 50 %FTP in
+// the default percent-FTP unit. Editing interval zero to 60 %FTP writes
+// 120 W. The default duration unit is minutes: interval one (45 s) shows
+// 0.75 min and its sub-interval (30 s, 110 W = 55 %FTP) shows 0.5 min.
 const constexpr int topIntervalOnePowerZone{ 1 };
-const constexpr std::uint16_t topIntervalTwoDisplayedWatts{ 100 };
+const constexpr int subIntervalOneDisplayedPercentFtp{ 55 };
+const constexpr double subIntervalDurationMinutes{ 0.5 }; // 30 s
 const constexpr int editedPercentFtp{ 60 };
 const constexpr std::uint16_t editedPercentFtpWatts{ 120 };
 
@@ -530,8 +534,9 @@ export void registerUiTests ()
           auto *tree{ MainWindowUITests::treeView (window) };
           auto *model{ MainWindowUITests::treeModel (window) };
 
-          // Top-level row 1: relLower-relUpper %FTP / intervalTwoSeconds;
-          // the panel shows the low target converted to the default unit.
+          // Top-level row 1: relLower-relUpper %FTP / intervalTwoSeconds.
+          // The default units are percent FTP and minutes, so the panel
+          // shows the low target as-is and 45 s as 0.75 min.
           selectRow (*tree, model->index (1, 0));
           checks.checkEq (MainWindowUITests::selectedPath (window),
                           (std::vector<std::size_t>{ 1 }),
@@ -539,21 +544,21 @@ export void registerUiTests ()
           checks.checkEq (MainWindowUITests::selectedNodeType (window),
                           NodeType::IntervalType, "node type is interval");
           checks.checkEq (MainWindowUITests::intensityValue (window)->value (),
-                          topIntervalTwoDisplayedWatts, "intensity populated");
+                          PowerValues::relLower, "intensity populated");
           checks.checkEq (MainWindowUITests::durationValue (window)->value (),
-                          PowerValues::intervalTwoSeconds,
-                          "duration populated");
+                          durationInMinutes, "duration populated");
 
           // Sub-interval row {0, 0}: subAbsLower-subAbsUpper /
-          // intervalOneSubSeconds.
+          // intervalOneSubSeconds. 110 W is 55 %FTP and 30 s is 0.5 min.
           selectRow (*tree, model->index (0, 0, model->index (0, 0)));
           checks.checkEq (MainWindowUITests::selectedPath (window),
                           (std::vector<std::size_t>{ 0, 0 }),
                           "sub interval path");
           checks.checkEq (MainWindowUITests::intensityValue (window)->value (),
-                          PowerValues::subAbsLower, "sub intensity populated");
+                          subIntervalOneDisplayedPercentFtp,
+                          "sub intensity populated");
           checks.checkEq (MainWindowUITests::durationValue (window)->value (),
-                          PowerValues::intervalOneSubSeconds,
+                          subIntervalDurationMinutes,
                           "sub duration populated");
 
           // Repeat row: every editing control disabled.
@@ -951,10 +956,15 @@ export void registerUiTests ()
           selectRow (*tree, model->index (0, 0));
 
           auto *unitBox{ MainWindowUITests::intensityUnitBox (window) };
+          const int wattsIndex{ intensityUnitIndex (
+              *unitBox, Workouts::IntensityUnit::Watts) };
           const int percentIndex{ intensityUnitIndex (
               *unitBox, Workouts::IntensityUnit::PercentFTP) };
-          checks.requireTrue (percentIndex >= 0,
-                              "percent-FTP unit item exists");
+          checks.requireTrue (wattsIndex >= 0 && percentIndex >= 0,
+                              "watts and percent-FTP unit items exist");
+          // Percent FTP is the default unit, so switching to it alone is a
+          // no-op; route through watts so the conversion actually runs.
+          unitBox->setCurrentIndex (wattsIndex);
           unitBox->setCurrentIndex (percentIndex);
 
           const auto selected
@@ -1060,6 +1070,7 @@ export void registerUiTests ()
   registerWorkoutUnitTests ();
   registerWorkoutTypeTests ();
   registerFileWorkflowTests ();
+  registerRepeatTests ();
 }
 
 namespace
@@ -1261,39 +1272,41 @@ void registerWorkoutUnitTests ()
           auto *workout{ MainWindowUITests::workout (window) };
 
           selectRow (*tree, model->index (0, 0));
-          checks.checkEq (intensitySpin->value (), PowerValues::absLower,
-                          "watts shown by default");
-          checks.checkTrue (intensitySpin->suffix ().contains ("Watt"),
+          // Percent FTP is the default unit: 100 W at FTP 200 shows as 50.
+          checks.checkEq (intensitySpin->value (), PowerValues::relLower,
+                          "%FTP shown by default");
+          checks.checkTrue (intensitySpin->suffix ().contains ("%"),
                             "suffix follows the unit");
 
-          // 100 W at FTP 200 is 50 %FTP (getPercentFTP).
+          // Switching to watts converts through getWatts: 50 %FTP -> 100 W.
           intensityBox->setCurrentIndex (intensityUnitIndex (
-              *intensityBox, Workouts::IntensityUnit::PercentFTP));
-          checks.checkEq (intensitySpin->value (), PowerValues::relLower,
-                          "100 W converts to 50 %FTP");
-          checks.checkTrue (intensitySpin->suffix ().contains ("%"),
+              *intensityBox, Workouts::IntensityUnit::Watts));
+          checks.checkEq (intensitySpin->value (), PowerValues::absLower,
+                          "50 %FTP converts to 100 W");
+          checks.checkTrue (intensitySpin->suffix ().contains ("Watt"),
                             "suffix follows the unit");
           const auto &intensity
               = workout->intervalAt (std::vector<std::size_t>{ 0 })
                     .value ()
                     ->getIntensity ();
           checks.checkEq (intensity.getTarget (Workouts::Level::Low),
-                          PowerValues::relLower,
+                          PowerValues::absLower,
                           "model stores the converted value");
-          checks.checkEq (intensity.getType (),
-                          Workouts::IntensityUnit::PercentFTP,
+          checks.checkEq (intensity.getType (), Workouts::IntensityUnit::Watts,
                           "model unit follows the combo");
 
-          // Switching back converts through getWatts: 50 %FTP -> 100 W.
+          // Switching back converts through getPercentFTP: 100 W -> 50 %FTP.
           intensityBox->setCurrentIndex (intensityUnitIndex (
-              *intensityBox, Workouts::IntensityUnit::Watts));
-          checks.checkEq (intensitySpin->value (), PowerValues::absLower,
-                          "50 %FTP converts back to 100 W");
+              *intensityBox, Workouts::IntensityUnit::PercentFTP));
+          checks.checkEq (intensitySpin->value (), PowerValues::relLower,
+                          "100 W converts to 50 %FTP");
+          checks.checkTrue (intensitySpin->suffix ().contains ("%"),
+                            "suffix follows the unit");
           checks.checkEq (workout->intervalAt (std::vector<std::size_t>{ 0 })
                               .value ()
                               ->getIntensity ()
                               .getTarget (Workouts::Level::Low),
-                          PowerValues::absLower, "model stores watts again");
+                          PowerValues::relLower, "model stores %FTP again");
 
           // 100 W is power zone 1: 50 %FTP lies in the 0-54 %FTP band
           // (getPowerZone). Zone -> watts is lossy (zone lower bound), so the
@@ -1349,18 +1362,11 @@ void registerWorkoutUnitTests ()
           auto *durationBox{ MainWindowUITests::durationUnitBox (window) };
           auto *workout{ MainWindowUITests::workout (window) };
 
-          // Interval 1 lasts 45 seconds.
+          // Interval 1 lasts 45 seconds; minutes is the default unit, so
+          // it shows as 0.75 min while the model keeps seconds.
           selectRow (*tree, model->index (1, 0));
-          checks.checkEq (durationSpin->value (),
-                          PowerValues::intervalTwoSeconds,
-                          "seconds shown by default");
-          checks.checkTrue (durationSpin->suffix ().contains ("sec"),
-                            "suffix follows the unit");
-
-          // 45 s displayed as 0.75 min; the model keeps seconds.
-          durationBox->setCurrentIndex (1);
           checks.checkEq (durationSpin->value (), durationInMinutes,
-                          "45 s converts to 0.75 min");
+                          "0.75 min shown by default");
           checks.checkTrue (durationSpin->suffix ().contains ("min"),
                             "suffix follows the unit");
           checks.checkEq (workout->intervalAt (std::vector<std::size_t>{ 1 })
@@ -1369,6 +1375,18 @@ void registerWorkoutUnitTests ()
                               .count (),
                           PowerValues::intervalTwoSeconds,
                           "model still stores seconds");
+
+          // Seconds mode shows 45 s.
+          durationBox->setCurrentIndex (0);
+          checks.checkEq (
+              durationSpin->value (),
+              static_cast<double> (PowerValues::intervalTwoSeconds),
+              "45 s shown in seconds mode");
+          checks.checkTrue (durationSpin->suffix ().contains ("sec"),
+                            "suffix follows the unit");
+
+          // Back to minutes for the edit steps below.
+          durationBox->setCurrentIndex (1);
 
           // Editing 2.5 min writes 150 s to the model.
           durationSpin->setValue (durationMinutesEdit);
