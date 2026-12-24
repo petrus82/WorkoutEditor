@@ -1,0 +1,339 @@
+export module ui_test_fixtures;
+
+import std;
+import Qt;
+import mainwindow;
+import workoutmodel;
+import workoutview;
+import workoutcommon;
+import workoutlib;
+import interval;
+
+export struct PowerValues
+{
+  static constexpr Workouts::PowerType ftp{ 200 };
+  static constexpr Workouts::PowerType absLower{ 100 };
+  static constexpr Workouts::PowerType absUpper{ 200 };
+  static constexpr Workouts::PowerType subAbsLower{ 110 };
+  static constexpr Workouts::PowerType subAbsUpper{ 210 };
+  static constexpr Workouts::PowerType relLower{ 50 };
+  static constexpr Workouts::PowerType relUpper{ 100 };
+  static constexpr std::uint8_t powerZone{ 4 };
+  static constexpr int intervalOneSeconds{ 60 };
+  static constexpr int intervalOneSubSeconds{ 30 };
+  static constexpr int intervalTwoSeconds{ 45 };
+  static constexpr int intervalThreeSeconds{ 60 };
+};
+
+export struct HeartRateValues
+{
+  static constexpr Workouts::HrType maxHR{ 180 };
+  static constexpr Workouts::HrType absLower{ 135 };
+  static constexpr Workouts::HrType absUpper{ 162 };
+  static constexpr Workouts::HrType relLower{ 75 };
+  static constexpr Workouts::HrType relUpper{ 90 };
+  static constexpr std::uint8_t heartRateZone{ 3 };
+  static constexpr int intervalSeconds{ 60 };
+};
+
+export Workouts::Workout makePowerWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "Test workout", "Test notes." };
+  workout.setFtp (PowerValues::ftp);
+
+  Interval first{ Intensity{ IntensityPair{ PowerValues::absLower,
+                                            PowerValues::absUpper },
+                             IntensityUnit::Watts },
+                  std::chrono::seconds{ PowerValues::intervalOneSeconds } };
+  first.addSubInterval (
+      Interval{ Intensity{ IntensityPair{ PowerValues::subAbsLower,
+                                          PowerValues::subAbsUpper },
+                           IntensityUnit::Watts },
+                std::chrono::seconds{ PowerValues::intervalOneSubSeconds } });
+  workout.addInterval (std::move (first));
+
+  Interval second{ Intensity{ IntensityPair{ PowerValues::relLower,
+                                             PowerValues::relUpper },
+                              IntensityUnit::PercentFTP },
+                   std::chrono::seconds{ PowerValues::intervalTwoSeconds } };
+  second.addRepeat (Repeat{ .begin = -1, .end = -1, .times = 3 });
+  workout.addInterval (std::move (second));
+
+  Interval third{ Intensity{ PowerValues::powerZone,
+                             IntensityUnit::PowerZone },
+                  std::chrono::seconds{ PowerValues::intervalThreeSeconds } };
+  workout.addInterval (std::move (third));
+  return workout;
+}
+
+export Workouts::Workout makeHeartRateWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "HR workout", "Heart-rate conversion fixture." };
+  workout.addInterval (
+      Interval{ Intensity{ IntensityPair{ HeartRateValues::absLower,
+                                          HeartRateValues::absUpper },
+                           IntensityUnit::HeartRateBPM },
+                std::chrono::seconds{ HeartRateValues::intervalSeconds } });
+  return workout;
+}
+
+export int intensityUnitIndex (QComboBox &box, Workouts::IntensityUnit unit)
+{ return box.findData (QVariant::fromValue (std::to_underlying (unit))); }
+
+export bool nearlyEqual (double left, double right)
+{ return std::abs (left - right) < 1e-9; }
+
+class GlobalStateGuard
+{
+public:
+  GlobalStateGuard ()
+      : m_ftp{ Workouts::TrainingData::instance ().getFtp () }, m_maxHeartRate{
+          Workouts::TrainingData::instance ().getMaxHeartRate ()
+        }
+  {
+  }
+
+  ~GlobalStateGuard ()
+  {
+    Workouts::setFtp (m_ftp);
+    Workouts::setMaxHeartRate (m_maxHeartRate);
+  }
+
+private:
+  Workouts::PowerType m_ftp;
+  Workouts::HrType m_maxHeartRate;
+};
+
+export struct ModalDialogResult
+{
+  bool dialogSeen{ false };
+  bool clicked{ false };
+  bool failed{ false };
+};
+
+// Runs an action that may open a modal dialog while two stack-owned timers
+// handle the expected response and a watchdog. Both timers are stopped and
+// destroyed on every exit path, including exceptions.
+export template <typename Action>
+ModalDialogResult
+withModalDialogResponder (QDialogButtonBox::StandardButton button,
+                          Action &&action)
+{
+  QTimer actionTimer;
+  QTimer watchdog;
+  ModalDialogResult result;
+
+  QObject::connect (
+      &actionTimer, &QTimer::timeout,
+      [&]
+        {
+          auto *widget{ QApplication::activeModalWidget () };
+          auto *box{ qobject_cast<QMessageBox *> (widget) };
+          if (box == nullptr)
+            {
+              return;
+            }
+          result.dialogSeen = true;
+          auto *buttonBox{ box->findChild<QDialogButtonBox *> () };
+          auto *buttonWidget
+              = buttonBox == nullptr ? nullptr : buttonBox->button (button);
+          if (buttonWidget == nullptr)
+            {
+              result.failed = true;
+              box->reject ();
+              return;
+            }
+          result.clicked = true;
+          buttonWidget->click ();
+        });
+  QObject::connect (
+      &watchdog, &QTimer::timeout,
+      [&]
+        {
+          if (auto *widget{ QApplication::activeModalWidget () };
+              widget != nullptr)
+            {
+              result.failed = true;
+              if (auto *dialog{ qobject_cast<QDialog *> (widget) };
+                  dialog != nullptr)
+                {
+                  dialog->reject ();
+                }
+              else
+                {
+                  widget->close ();
+                }
+            }
+        });
+
+  actionTimer.setSingleShot (true);
+  actionTimer.setInterval (0);
+  watchdog.setSingleShot (true);
+  watchdog.setInterval (2000);
+  actionTimer.start ();
+  watchdog.start ();
+  std::forward<Action> (action) ();
+  actionTimer.stop ();
+  watchdog.stop ();
+  return result;
+}
+
+/** Owns a stack window and restores process-global capacity state afterward.
+ */
+export class MainWindowFixture
+{
+public:
+  MainWindowFixture () = default;
+
+  MainWindowUI &window () noexcept { return m_window; }
+  const MainWindowUI &window () const noexcept { return m_window; }
+  Workouts::Workout *workout () noexcept
+  { return MainWindowUITests::workout (m_window); }
+  const Workouts::Workout *workout () const noexcept
+  { return MainWindowUITests::workout (m_window); }
+
+  QTreeView *treeView () noexcept
+  { return MainWindowUITests::treeView (m_window); }
+  WorkoutModel *treeModel () noexcept
+  { return MainWindowUITests::treeModel (m_window); }
+  WorkoutView *workoutView () noexcept
+  { return MainWindowUITests::workoutView (m_window); }
+  QStackedWidget *panelStack () noexcept
+  { return MainWindowUITests::panelStack (m_window); }
+  QComboBox *workoutTypeBox () noexcept
+  { return MainWindowUITests::workoutTypeBox (m_window); }
+  QComboBox *intensityUnitBox () noexcept
+  { return MainWindowUITests::intensityUnitBox (m_window); }
+  QComboBox *durationUnitBox () noexcept
+  { return MainWindowUITests::durationUnitBox (m_window); }
+  QSpinBox *capacitySpinBox () noexcept
+  { return MainWindowUITests::ftpSpinBox (m_window); }
+  QLabel *capacityLabel () noexcept
+  { return MainWindowUITests::capacityLabel (m_window); }
+  QSpinBox *intensityValue () noexcept
+  { return MainWindowUITests::intensityValue (m_window); }
+  QDoubleSpinBox *durationValue () noexcept
+  { return MainWindowUITests::durationValue (m_window); }
+  QSpinBox *subIntervalIntensity () noexcept
+  { return MainWindowUITests::subIntervalIntensity (m_window); }
+  QDoubleSpinBox *subIntervalDuration () noexcept
+  { return MainWindowUITests::subIntervalDuration (m_window); }
+  QPushButton *addSubIntervalButton () noexcept
+  { return MainWindowUITests::addSubIntervalButton (m_window); }
+  QPushButton *removeSubIntervalButton () noexcept
+  { return MainWindowUITests::removeSubIntervalButton (m_window); }
+  QAction *removeIntervalAction () noexcept
+  { return MainWindowUITests::removeIntervalAction (m_window); }
+
+  QAction *addIntervalAction () noexcept
+  { return m_window.findChild<QAction *> ("addIntervalAction"); }
+  QAction *openAction () noexcept
+  { return m_window.findChild<QAction *> ("openAction"); }
+  QAction *saveAction () noexcept
+  { return m_window.findChild<QAction *> ("saveAction"); }
+  QAction *saveAsAction () noexcept
+  { return m_window.findChild<QAction *> ("saveAsAction"); }
+
+  void loadWorkout (Workouts::Workout workout)
+  { MainWindowUITests::loadWorkout (m_window, std::move (workout)); }
+
+  bool selectRow (const QModelIndex &index)
+  {
+    if (!index.isValid () || treeView () == nullptr
+        || treeView ()->selectionModel () == nullptr)
+      {
+        return false;
+      }
+    treeView ()->selectionModel ()->select (index,
+                                            QItemSelectionModel::ClearAndSelect
+                                                | QItemSelectionModel::Rows);
+    return true;
+  }
+
+  bool selectInterval (const std::vector<std::size_t> &path)
+  {
+    if (path.empty () || workout () == nullptr || treeModel () == nullptr)
+      {
+        return false;
+      }
+    if (!workout ()->intervalAt (path))
+      {
+        return false;
+      }
+
+    QModelIndex index;
+    for (const auto row : path)
+      {
+        if (row > static_cast<std::size_t> (std::numeric_limits<int>::max ()))
+          {
+            return false;
+          }
+        index = treeModel ()->index (static_cast<int> (row), 0, index);
+        if (!index.isValid ())
+          {
+            return false;
+          }
+      }
+    return selectRow (index);
+  }
+
+  bool selectIntensityUnit (Workouts::IntensityUnit unit)
+  {
+    if (intensityUnitBox () == nullptr)
+      {
+        return false;
+      }
+    const int index{ intensityUnitIndex (*intensityUnitBox (), unit) };
+    if (index < 0)
+      {
+        return false;
+      }
+    intensityUnitBox ()->setCurrentIndex (index);
+    return true;
+  }
+
+  bool selectDurationUnit (bool inMinutes)
+  {
+    if (durationUnitBox () == nullptr)
+      {
+        return false;
+      }
+    const int index{ durationUnitBox ()->findData (inMinutes ? 1 : 0) };
+    if (index < 0)
+      {
+        return false;
+      }
+    durationUnitBox ()->setCurrentIndex (index);
+    return true;
+  }
+
+  const Workouts::Interval *
+  interval (const std::vector<std::size_t> &path) const
+  {
+    if (workout () == nullptr)
+      {
+        return nullptr;
+      }
+    const auto result{ workout ()->intervalAt (path) };
+    return result ? result.value () : nullptr;
+  }
+
+  std::vector<std::size_t> selectedPath () const
+  { return MainWindowUITests::selectedPath (m_window); }
+  NodeType selectedNodeType () const
+  { return MainWindowUITests::selectedNodeType (m_window); }
+
+  ModalDialogResult switchWorkoutType (QDialogButtonBox::StandardButton button)
+  {
+    return withModalDialogResponder (
+        button, [this] { workoutTypeBox ()->setCurrentIndex (1); });
+  }
+
+private:
+  // Declaration order is intentional: the window is destroyed before the
+  // guard restores the global values captured before window construction.
+  GlobalStateGuard m_globalState;
+  MainWindowUI m_window;
+};

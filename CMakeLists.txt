@@ -149,6 +149,9 @@ target_sources(UiTests
       ${MODULE_FILES}
       src/tests/testregistry.cppm
       src/tests/runner_tests.cppm
+      src/tests/ui_test_fixtures.cppm
+      src/tests/fixture_tests.cppm
+      src/tests/workout_type_tests.cppm
       src/tests/ui_tests.cppm
 )
 target_link_libraries(UiTests PUBLIC

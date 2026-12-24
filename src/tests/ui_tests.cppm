@@ -4,6 +4,8 @@ import std;
 import Qt;
 import testregistry;
 import runner_tests;
+import fixture_tests;
+import workout_type_tests;
 import mainwindow;
 import workoutmodel;
 import workoutview;
@@ -194,50 +196,6 @@ QAction *findActionByText (const QObject &parent, const QString &text)
 int intensityUnitIndex (QComboBox &box, Workouts::IntensityUnit unit)
 { return box.findData (QVariant::fromValue (std::to_underlying (unit))); }
 
-// Clicks a visible message-box button (Yes/No) via its internal button box.
-// Used from a zero-delay timer armed before a blocking modal dialog is
-// triggered, so the headless runner can answer confirmation dialogs (the
-// timer fires inside the dialog's event loop). Reports whether a dialog
-// with that button was actually found.
-bool clickVisibleMessageBox (QDialogButtonBox::StandardButton button)
-{
-  for (QWidget *widget : QApplication::topLevelWidgets ())
-    {
-      auto *box{ qobject_cast<QMessageBox *> (widget) };
-      if (box == nullptr || !box->isVisible ())
-        {
-          continue;
-        }
-      auto *buttonBox{ box->findChild<QDialogButtonBox *> () };
-      if (buttonBox == nullptr)
-        {
-          return false;
-        }
-      auto *buttonWidget{ buttonBox->button (button) };
-      if (buttonWidget == nullptr)
-        {
-          return false;
-        }
-      buttonWidget->click ();
-      return true;
-    }
-  return false;
-}
-
-// Switches the workout type combo to heart-rate basis, answering any
-// confirmation dialog with the given button via a zero-delay timer (the
-// timer fires inside the modal dialog's event loop). Returns whether a
-// dialog was actually shown.
-bool switchWorkoutType (MainWindowUI &window,
-                        QDialogButtonBox::StandardButton button)
-{
-  auto *typeBox{ MainWindowUITests::workoutTypeBox (window) };
-  auto dialogSeen{ std::make_shared<bool> (false) };
-  QTimer::singleShot (0, [dialogSeen, button]
-                        { *dialogSeen = clickVisibleMessageBox (button); });
-  typeBox->setCurrentIndex (1);
-  return *dialogSeen;
-}
 } // namespace
 
 // Registers the workout-wide unit and type-basis tests. Split out of
@@ -254,6 +212,7 @@ export void registerUiTests ()
   auto &registry = testing::Registry::instance ();
 
   registerRunnerTests ();
+  registerFixtureTests ();
 
   // Regression guard: the WorkoutModel constructor must forward its parent
   // to the QStandardItemModel base. Dropping the parent leaves the model
@@ -1022,6 +981,7 @@ export void registerUiTests ()
         });
 
   registerWorkoutUnitTests ();
+  registerWorkoutTypeTests ();
 }
 
 void registerWorkoutUnitTests ()
@@ -1265,67 +1225,6 @@ void registerWorkoutUnitTests ()
                             "HR unit items carry data");
           checks.checkEq (workout->getFtp (), ftpBefore,
                           "FTP still untouched");
-        });
-
-  // ---- Test 20: type switch confirmation dialog ----
-  registry.add (
-      "mainwindow.workoutTypeConfirmation",
-      [] (testing::FailureCollector &checks)
-        {
-          // Declining keeps the workout intact.
-          {
-            auto window{ std::make_unique<MainWindowUI> () };
-            MainWindowUITests::loadWorkout (*window, powerWorkout ());
-            auto *tree{ MainWindowUITests::treeView (*window) };
-            auto *model{ MainWindowUITests::treeModel (*window) };
-            selectRow (*tree, model->index (0, 0));
-
-            const bool dialogShown
-                = switchWorkoutType (*window, QDialogButtonBox::No);
-            checks.checkTrue (dialogShown, "confirmation dialog shown");
-            checks.checkEq (
-                MainWindowUITests::workoutTypeBox (*window)->currentIndex (),
-                0, "decline reverts the type combo");
-            checks.checkEq (
-                MainWindowUITests::workout (*window)->getIntervals ().size (),
-                3, "intervals kept on decline");
-            checks.checkEq (MainWindowUITests::selectedPath (*window),
-                            (std::vector<std::size_t>{ 0 }),
-                            "selection kept on decline");
-          }
-
-          // Accepting erases the intervals and the selection.
-          {
-            auto window{ std::make_unique<MainWindowUI> () };
-            MainWindowUITests::loadWorkout (*window, powerWorkout ());
-            auto *tree{ MainWindowUITests::treeView (*window) };
-            auto *model{ MainWindowUITests::treeModel (*window) };
-            selectRow (*tree, model->index (0, 0));
-
-            const bool dialogShown
-                = switchWorkoutType (*window, QDialogButtonBox::Yes);
-            checks.checkTrue (dialogShown, "confirmation dialog shown");
-            checks.checkEq (
-                MainWindowUITests::workoutTypeBox (*window)->currentIndex (),
-                1, "type combo switched");
-            checks.checkEq (
-                MainWindowUITests::workout (*window)->getIntervals ().size (),
-                0, "intervals erased on accept");
-            checks.checkTrue (
-                MainWindowUITests::selectedPath (*window).empty (),
-                "selection cleared on accept");
-          }
-
-          // No dialog when there are no intervals to lose.
-          {
-            auto window{ std::make_unique<MainWindowUI> () };
-            const bool dialogShown
-                = switchWorkoutType (*window, QDialogButtonBox::Yes);
-            checks.checkTrue (!dialogShown, "no dialog without intervals");
-            checks.checkEq (
-                MainWindowUITests::workoutTypeBox (*window)->currentIndex (),
-                1, "type switched");
-          }
         });
 
   // ---- Test 21: heart-rate unit conversion (bpm <-> %maxHR <-> HR zone) ----

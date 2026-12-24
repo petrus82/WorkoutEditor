@@ -59,35 +59,42 @@ public:
     QAction *newAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentNew)), "&New",
         m_menu);
+    newAction->setObjectName ("newAction");
     QAction *openAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentOpen)), "&Open...",
         m_menu);
+    openAction->setObjectName ("openAction");
     QObject::connect (openAction, &QAction::triggered, this,
                       &MainWindowUI::openFile);
     QAction *saveAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentSave)), "&Save",
         m_menu);
+    saveAction->setObjectName ("saveAction");
     QObject::connect (saveAction, &QAction::triggered, this,
                       &MainWindowUI::saveFile);
     QAction *saveAsAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentSaveAs)),
         "Save &as...", m_menu);
+    saveAsAction->setObjectName ("saveAsAction");
     QObject::connect (saveAsAction, &QAction::triggered, this,
                       &MainWindowUI::saveFileAs);
     QAction *quitAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::ApplicationExit)), "&Quit",
         m_menu);
+    quitAction->setObjectName ("quitAction");
 
     // Editing actions: the top-level interval add/remove pair lives in the
     // toolbar. Remove is disabled until a top-level interval is selected.
     QAction *addIntervalAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::ListAdd)), "&Add Interval",
         this);
+    addIntervalAction->setObjectName ("addIntervalAction");
     QObject::connect (addIntervalAction, &QAction::triggered, this,
                       &MainWindowUI::addTopLevelIntervalAction);
     QAction *removeIntervalAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::ListRemove)),
         "&Remove Interval", this);
+    removeIntervalAction->setObjectName ("removeIntervalAction");
     removeIntervalAction->setEnabled (false);
     QObject::connect (removeIntervalAction, &QAction::triggered, this,
                       &MainWindowUI::removeTopLevelIntervalAction);
