@@ -827,6 +827,200 @@ export void registerUiTests ()
               "zone 0 rejected");
         });
 
+  registry.add (
+      "view.logicalSegments",
+      [] (testing::FailureCollector &checks)
+        {
+          using namespace Workouts;
+          Workout workout{ "View regression", "Logical segment geometry." };
+          workout.setFtp (200);
+
+          Interval parent{ Intensity{ IntensityPair{ 100, 200 },
+                                      IntensityUnit::Watts },
+                           std::chrono::seconds{ 60 } };
+          parent.addSubInterval (Interval{
+              Intensity{ IntensityPair{ 200, 300 }, IntensityUnit::Watts },
+              std::chrono::seconds{ 30 } });
+          workout.addInterval (std::move (parent));
+
+          Interval repeated{ Intensity{ IntensityPair{ 150, 250 },
+                                        IntensityUnit::Watts },
+                             std::chrono::seconds{ 45 } };
+          repeated.addRepeat (Repeat{ .begin = -1, .end = -1, .times = 3 });
+          workout.addInterval (std::move (repeated));
+
+          WorkoutView view{ &workout, nullptr };
+          view.resize (800, 600);
+          view.setMaxPower (300);
+          view.setMaxDuration (10);
+          view.show ();
+          QImage image{ view.size (), QImage::Format_ARGB32 };
+          image.fill (Qt::white);
+          view.render (&image);
+
+          struct SelectionReceiver
+          {
+            const Interval *selected{ nullptr };
+            void handle (const Interval *interval) { selected = interval; }
+          } receiver;
+          view.intervalSelected ().connect (&receiver,
+                                            &SelectionReceiver::handle);
+
+          const auto intervals{ workout.getIntervals () };
+          checks.requireEq (intervals.size (), std::size_t{ 2 },
+                            "two top-level intervals");
+          checks.requireEq (intervals[0].getSubIntervals ().size (),
+                            std::size_t{ 1 }, "one direct sub-interval");
+
+          const auto click = [&view] (double minute, double watts)
+            {
+              // Independent geometry: the view uses 50 px left/bottom margins,
+              // a 100 px top margin, and a 10 px right padding at this size.
+              constexpr double left{ 50.0 };
+              constexpr double right{ 790.0 };
+              constexpr double top{ 100.0 };
+              constexpr double bottom{ 550.0 };
+              constexpr double maximumMinutes{ 10.0 };
+              constexpr double maximumWatts{ 300.0 };
+              const double x{ left
+                              + (right - left) * minute / maximumMinutes };
+              const double y{ bottom - (bottom - top) * watts / maximumWatts };
+              QMouseEvent event{ QEvent::MouseButtonPress, QPointF{ x, y },
+                                 QPointF{ x, y },          Qt::LeftButton,
+                                 Qt::LeftButton,           Qt::NoModifier };
+              QApplication::sendEvent (&view, &event);
+            };
+
+          click (0.5, 100);
+          checks.checkTrue (receiver.selected == &intervals[0],
+                            "parent interval is hit at its interior");
+          click (1.25, 200);
+          checks.checkTrue (receiver.selected
+                                == &intervals[0].getSubIntervals ()[0],
+                            "sub-interval is hit at its interior");
+          click (1.75, 150);
+          checks.checkTrue (receiver.selected == &intervals[1],
+                            "repeated interval is hit in its first block");
+          click (9.5, 150);
+          checks.checkTrue (receiver.selected == nullptr,
+                            "click beyond the logical duration misses");
+        });
+
+  registry.add (
+      "view.selectionLifetime",
+      [] (testing::FailureCollector &checks)
+        {
+          using namespace Workouts;
+          Workout workout{ "Selection regression", "Duplicate intervals." };
+          workout.setFtp (200);
+          for (int index{ 0 }; index < 2; ++index)
+            {
+              static_cast<void> (index);
+              workout.addInterval (Interval{
+                  Intensity{ IntensityPair{ 100, 200 }, IntensityUnit::Watts },
+                  std::chrono::seconds{ 60 } });
+            }
+
+          WorkoutView view{ &workout, nullptr };
+          view.resize (800, 600);
+          view.setMaxPower (300);
+          view.setMaxDuration (2);
+          view.show ();
+          const auto intervals{ workout.getIntervals () };
+          checks.requireEq (intervals.size (), std::size_t{ 2 },
+                            "duplicate fixture has two intervals");
+
+          constexpr double left{ 50.0 };
+          constexpr double right{ 790.0 };
+          constexpr double top{ 100.0 };
+          constexpr double bottom{ 550.0 };
+          const double x{ left + (right - left) * 1.5 / 10.0 };
+          const double y{ bottom - (bottom - top) * 100.0 / 300.0 };
+          QMouseEvent event{ QEvent::MouseButtonPress, QPointF{ x, y },
+                             QPointF{ x, y },          Qt::LeftButton,
+                             Qt::LeftButton,           Qt::NoModifier };
+          QApplication::sendEvent (&view, &event);
+          checks.checkTrue (WorkoutViewTests::selectedInterval (view)
+                                == &intervals[1],
+                            "selection uses the clicked interval identity");
+
+          Workout replacement{ "Replacement", "Different workout." };
+          replacement.addInterval (Interval{
+              Intensity{ IntensityPair{ 100, 200 }, IntensityUnit::Watts },
+              std::chrono::seconds{ 60 } });
+          view.reload (&replacement);
+          checks.checkTrue (
+              WorkoutViewTests::selectedInterval (view) == nullptr,
+              "reload clears selection from the previous workout");
+          QImage image{ view.size (), QImage::Format_ARGB32 };
+          image.fill (Qt::white);
+          view.render (&image);
+        });
+
+  registry.add ("model.nullWorkout",
+                [] (testing::FailureCollector &checks)
+                  {
+                    WorkoutModel model{ nullptr, Colors::zoneColors };
+                    checks.checkEq (model.rowCount (), 0,
+                                    "null workout produces an empty model");
+                    model.reload (nullptr);
+                    checks.checkEq (model.rowCount (), 0,
+                                    "reloading a null workout stays empty");
+                  });
+
+  registry.add (
+      "mainwindow.intensityPairPreservation",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          MainWindowUITests::loadWorkout (*window, powerWorkout ());
+          auto *tree{ MainWindowUITests::treeView (*window) };
+          auto *model{ MainWindowUITests::treeModel (*window) };
+          selectRow (*tree, model->index (0, 0));
+
+          auto *unitBox{ MainWindowUITests::intensityUnitBox (*window) };
+          const int percentIndex{ intensityUnitIndex (
+              *unitBox, Workouts::IntensityUnit::PercentFTP) };
+          checks.requireTrue (percentIndex >= 0,
+                              "percent-FTP unit item exists");
+          unitBox->setCurrentIndex (percentIndex);
+
+          const auto selected
+              = MainWindowUITests::workout (*window)->intervalAt (
+                  std::vector<std::size_t>{ 0 });
+          checks.requireTrue (selected.has_value (),
+                              "selected interval remains available");
+          const auto convertedIntensity{ selected.value ()->getIntensity () };
+          checks.checkEq (convertedIntensity.getTarget (Workouts::Level::Low),
+                          50, "low target converts to percent FTP");
+          checks.checkEq (convertedIntensity.getTarget (Workouts::Level::High),
+                          100, "high target is preserved during conversion");
+
+          MainWindowUITests::intensityValue (*window)->setValue (60);
+          const auto editedIntensity{ selected.value ()->getIntensity () };
+          checks.checkEq (editedIntensity.getTarget (Workouts::Level::Low), 60,
+                          "edit updates the low target");
+          checks.checkEq (editedIntensity.getTarget (Workouts::Level::High),
+                          100, "edit preserves the high target");
+        });
+
+  registry.add (
+      "file.nestedHighZoneRejection",
+      [] (testing::FailureCollector &checks)
+        {
+          auto window{ std::make_unique<MainWindowUI> () };
+          auto invalid{ powerWorkout () };
+          const auto target
+              = invalid.intervalAt (std::vector<std::size_t>{ 0, 0 });
+          checks.requireTrue (target.has_value (), "nested interval exists");
+          target.value ()->setIntensity (Workouts::Intensity{
+              Workouts::IntensityPair{ 1, zoneAboveRange },
+              Workouts::IntensityUnit::PowerZone });
+          checks.checkTrue (
+              !MainWindowUITests::validatePowerZones (*window, invalid),
+              "high-only-invalid nested power zone is rejected");
+        });
+
   registerWorkoutUnitTests ();
 }
 

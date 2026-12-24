@@ -71,8 +71,24 @@ public:
 
   void reload (const Workout *workout)
   {
+    if (m_workout != workout)
+      {
+        clearSelection ();
+      }
     m_workout = workout;
+    revalidateSelection ();
     QWidget::update ();
+  }
+
+  void clearSelection ()
+  {
+    if (m_selectedPath.empty ())
+      {
+        return;
+      }
+    m_selectedPath.clear ();
+    m_intervalSelected.emitSignal (nullptr);
+    update ();
   }
 
   // Emitted when the plot is clicked: the interval under the cursor, or
@@ -139,72 +155,94 @@ protected:
 
     // ---- intervals as filled boxes ----
     double xStart = 0;
-    for (const auto &interval : *m_workout)
+    const auto *selected{ selectedInterval () };
+    if (m_workout != nullptr)
       {
-        // Get position of parent and subIntervals to draw repeats
-        // Position of the parent interval itself.
-        const double parentStart = xStart;
-
-        // end positions of each repeat block
-        std::vector<double> endPositions;
-
-        std::ptrdiff_t block{ 0 };
-        auto blocks{ calculateBlockEnds (interval.getRepeats ()) };
-
-        for (const auto &subInterval : interval)
+        const auto intervals{ m_workout->getIntervals () };
+        for (const auto &interval : intervals)
           {
-            double minutes = intervalDuration (subInterval);
+            // Get position of parent and subIntervals to draw repeats
+            // Position of the parent interval itself.
+            const double parentStart = xStart;
 
-            const double watt = intervalIntensity (subInterval);
-            // A failed conversion (heart-rate unit or unset FTP) keeps the
-            // zone-1 fallback; a zone outside the known range is a developer
-            // error, because files with invalid zones are rejected at open.
-            QColor fill{ zoneColors.first () };
-            if (const auto pwZone{
-                    subInterval.getIntensity ().getPowerZone (Level::Low),
-                };
-                pwZone)
+            // end positions of each repeat block
+            std::vector<double> endPositions;
+
+            std::ptrdiff_t block{ 0 };
+            auto blocks{ calculateBlockEnds (interval.getRepeats ()) };
+
+            for (const auto &subInterval : interval)
               {
-                const auto zone{ static_cast<qsizetype> (*pwZone) };
-                if (zone < 1 || zone > zoneColors.size ())
+                double minutes = intervalDuration (subInterval);
+
+                const double watt = intervalIntensity (subInterval);
+                // A failed conversion (heart-rate unit or unset FTP) keeps the
+                // zone-1 fallback; a zone outside the known range is a
+                // developer error, because files with invalid zones are
+                // rejected at open.
+                QColor fill{ zoneColors.first () };
+                if (const auto pwZone{
+                        subInterval.getIntensity ().getPowerZone (Level::Low),
+                    };
+                    pwZone)
                   {
-                    std::terminate ();
+                    const auto zone{ static_cast<qsizetype> (*pwZone) };
+                    if (zone < 1 || zone > zoneColors.size ())
+                      {
+                        std::terminate ();
+                      }
+                    fill = zoneColors.at (zone - 1);
                   }
-                fill = zoneColors.at (zone - 1);
-              }
-            const double x0 = getX (xStart);
-            const double x1 = getX (xStart + minutes);
-            const double yTop = getY (watt);
-            if (m_selected != nullptr && subInterval == *m_selected)
-              {
-                QPen pen (Qt::white);
-                pen.setWidth (3);
-                painter.setPen (pen);
-              }
-            else
-              {
-                painter.setPen (Qt::lightGray);
-              }
-            painter.setBrush (fill);
-            painter.drawRect (QRectF (x0, yTop, x1 - x0, getY (0) - yTop));
+                const double x0 = getX (xStart);
+                const double x1 = getX (xStart + minutes);
+                const double yTop = getY (watt);
+                if (selected != nullptr && &subInterval == selected)
+                  {
+                    QPen pen (Qt::white);
+                    pen.setWidth (3);
+                    painter.setPen (pen);
+                  }
+                else
+                  {
+                    painter.setPen (Qt::lightGray);
+                  }
+                painter.setBrush (fill);
+                painter.drawRect (QRectF (x0, yTop, x1 - x0, getY (0) - yTop));
 
-            xStart += minutes;
+                xStart += minutes;
 
-            // Check if an end of a repeat block has been hit
-            if (isEndOfBlock (blocks, ++block))
-              {
-                endPositions.emplace_back (xStart);
+                // Check if an end of a repeat block has been hit
+                if (isEndOfBlock (blocks, ++block))
+                  {
+                    endPositions.emplace_back (xStart);
+                  }
               }
+            drawRepeats (painter, &interval, parentStart, endPositions,
+                         m_margin);
           }
-        drawRepeats (painter, &interval, parentStart, endPositions, m_margin);
       }
   }
 
   void mousePressEvent (QMouseEvent *event) override
   {
-    const auto *interval = intervalAt (event->position ());
-    m_selected = (interval == m_selected) ? nullptr : interval;
-    m_intervalSelected.emitSignal (m_selected);
+    const auto *interval{ intervalAt (event->position ()) };
+    if (interval != nullptr)
+      {
+        auto path{ pathOfInterval (interval) };
+        if (!path.empty () && path == m_selectedPath)
+          {
+            m_selectedPath.clear ();
+          }
+        else
+          {
+            m_selectedPath = std::move (path);
+          }
+      }
+    else
+      {
+        m_selectedPath.clear ();
+      }
+    m_intervalSelected.emitSignal (selectedInterval ());
     QWidget::mousePressEvent (event);
     update ();
   }
@@ -245,7 +283,8 @@ private:
         return nullptr;
       }
     double xStart = 0;
-    for (const auto &interval : *m_workout)
+    const auto intervals{ m_workout->getIntervals () };
+    for (const auto &interval : intervals)
       {
         for (const auto &subInterval : interval)
           {
@@ -264,6 +303,65 @@ private:
           }
       }
     return nullptr;
+  }
+
+  const Interval *selectedInterval () const
+  {
+    if (m_workout == nullptr || m_selectedPath.empty ())
+      {
+        return nullptr;
+      }
+    const auto selected{ m_workout->intervalAt (m_selectedPath) };
+    return selected ? selected.value () : nullptr;
+  }
+
+  void revalidateSelection ()
+  {
+    if (!m_selectedPath.empty () && selectedInterval () == nullptr)
+      {
+        m_selectedPath.clear ();
+        m_intervalSelected.emitSignal (nullptr);
+      }
+  }
+
+  std::vector<std::size_t> pathOfInterval (const Interval *target) const
+  {
+    if (m_workout == nullptr || target == nullptr)
+      {
+        return {};
+      }
+    const auto intervals{ m_workout->getIntervals () };
+    for (std::size_t row{ 0 }; row < intervals.size (); ++row)
+      {
+        std::vector<std::size_t> path{ row };
+        const auto &interval = *std::next (intervals.begin (),
+                                           static_cast<std::ptrdiff_t> (row));
+        if (findIntervalPath (interval, target, path))
+          {
+            return path;
+          }
+      }
+    return {};
+  }
+
+  bool findIntervalPath (const Interval &interval, const Interval *target,
+                         std::vector<std::size_t> &path) const
+  {
+    if (&interval == target)
+      {
+        return true;
+      }
+    const auto &children{ interval.getSubIntervals () };
+    for (std::size_t index{ 0 }; index < children.size (); ++index)
+      {
+        path.push_back (index);
+        if (findIntervalPath (children.at (index), target, path))
+          {
+            return true;
+          }
+        path.pop_back ();
+      }
+    return false;
   }
 
   static double intervalDuration (const Interval &interval)
@@ -392,7 +490,7 @@ private:
 
   const Workout *m_workout;
 
-  const Interval *m_selected{ nullptr };
+  std::vector<std::size_t> m_selectedPath;
   Signal<const Interval *> m_intervalSelected;
   double m_maxPower{ defaultMaxPower };
   double m_powerStep{ defaultPowerStep };
@@ -411,8 +509,14 @@ public:
   testCalculateBlockEnds (const Workouts::Repeats &repeats)
   { return WorkoutView::calculateBlockEnds (repeats); }
 
-  // Observability for the UI test registry: the plot axes only expose the
-  // clamped maxima indirectly, so the raw members are read here instead.
+  // Observability for the UI test registry: selection and plot axes are not
+  // part of the public widget interface.
+  static const Workouts::Interval *selectedInterval (const WorkoutView &view)
+  { return view.selectedInterval (); }
+
+  static std::vector<std::size_t> selectedPath (const WorkoutView &view)
+  { return view.m_selectedPath; }
+
   static double maxPowerOf (const WorkoutView &view)
   { return view.m_maxPower; }
 

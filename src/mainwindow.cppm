@@ -698,12 +698,16 @@ private:
     const auto &intensity{ interval.getIntensity () };
     if (intensity.getType () == Workouts::IntensityUnit::PowerZone)
       {
-        const auto zone{ intensity.getTarget (Workouts::Level::Low) };
-        if (zone < std::to_underlying (Workouts::PWZ::P1)
-            || zone > std::to_underlying (Workouts::PWZ::P7))
+        for (const auto level :
+             std::array{ Workouts::Level::Low, Workouts::Level::High })
           {
-            return std::unexpected (
-                std::format ("Power zone {} is out of range (1-7).", zone));
+            const auto zone{ intensity.getTarget (level) };
+            if (zone < std::to_underlying (Workouts::PWZ::P1)
+                || zone > std::to_underlying (Workouts::PWZ::P7))
+              {
+                return std::unexpected (std::format (
+                    "Power zone {} is out of range (1-7).", zone));
+              }
           }
       }
     for (const auto &subInterval : interval.getSubIntervals ())
@@ -1015,19 +1019,24 @@ private:
       }
     auto *interval{ *selected };
     auto intensity{ interval->getIntensity () };
-    const auto converted{ convertIntensityToUnit (intensity, unit) };
-    if (!converted)
+    const auto convertedLow{ convertIntensityToUnit (intensity, unit,
+                                                     Workouts::Level::Low) };
+    const auto convertedHigh{ convertIntensityToUnit (intensity, unit,
+                                                      Workouts::Level::High) };
+    if (!convertedLow || !convertedHigh)
       {
         return;
       }
-    const auto clamped = std::clamp<int> (static_cast<int> (*converted), 1,
-                                          intensityMaxValue);
+    const auto clampedLow = std::clamp<int> (static_cast<int> (*convertedLow),
+                                             1, intensityMaxValue);
+    const auto clampedHigh = std::clamp<int> (
+        static_cast<int> (*convertedHigh), 1, intensityMaxValue);
     m_populatingFields = true;
-    m_intensityValue->setValue (clamped);
+    m_intensityValue->setValue (clampedLow);
     m_populatingFields = false;
     interval->setIntensity (Workouts::Intensity{
-        Workouts::IntensityPair{ static_cast<std::uint16_t> (clamped),
-                                 static_cast<std::uint16_t> (clamped) },
+        Workouts::IntensityPair{ static_cast<std::uint16_t> (clampedLow),
+                                 static_cast<std::uint16_t> (clampedHigh) },
         unit });
     refreshModelAndView ();
     selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
@@ -1054,17 +1063,21 @@ private:
 
   static Workouts::uintReturn
   convertIntensityToUnit (Workouts::Intensity &intensity,
-                          Workouts::IntensityUnit unit)
+                          Workouts::IntensityUnit unit,
+                          Workouts::Level level = Workouts::Level::Low)
   {
     using namespace Workouts;
     switch (unit)
       {
-      case IntensityUnit::Watts: return intensity.getWatts ();
-      case IntensityUnit::PercentFTP: return intensity.getPercentFTP ();
-      case IntensityUnit::PowerZone: return intensity.getPowerZone ();
-      case IntensityUnit::HeartRateBPM: return intensity.getHeartRateBPM ();
-      case IntensityUnit::PercentMaxHR: return intensity.getPercentMaxHR ();
-      case IntensityUnit::HeartRateZone: return intensity.getHeartRateZone ();
+      case IntensityUnit::Watts: return intensity.getWatts (level);
+      case IntensityUnit::PercentFTP: return intensity.getPercentFTP (level);
+      case IntensityUnit::PowerZone: return intensity.getPowerZone (level);
+      case IntensityUnit::HeartRateBPM:
+        return intensity.getHeartRateBPM (level);
+      case IntensityUnit::PercentMaxHR:
+        return intensity.getPercentMaxHR (level);
+      case IntensityUnit::HeartRateZone:
+        return intensity.getHeartRateZone (level);
       }
     // IntensityUnit is a closed scoped enum and every unit is handled above,
     // so this point is unreachable. std::unreachable documents that without
@@ -1105,9 +1118,11 @@ private:
       {
         return;
       }
+    const auto highTarget{ interval->getIntensity ().getTarget (
+        Workouts::Level::High) };
     interval->setIntensity (Workouts::Intensity{
         Workouts::IntensityPair{ static_cast<std::uint16_t> (value),
-                                 static_cast<std::uint16_t> (value) },
+                                 highTarget },
         *unit });
     refreshModelAndView ();
     selectItemInTree (m_workoutTreeModel->itemForInterval (interval));

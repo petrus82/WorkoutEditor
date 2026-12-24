@@ -112,6 +112,10 @@ public:
 private:
   void buildTree ()
   {
+    if (m_workout == nullptr)
+      {
+        return;
+      }
     // Paths index top-level intervals only; the joined view from begin()
     // additionally expands sub-intervals and repeats and must not be used
     // for the top-level rows.
