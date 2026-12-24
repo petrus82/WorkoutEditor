@@ -15,25 +15,45 @@ import qobjectptr;
 namespace
 {
 
-using powerData = static constexpr std::uint16_t;
+using namespace Workouts;
 
-struct PowerValues 
+// Test values for the power workouts: FTP and the intensity bounds used by
+// the power fixtures and the unit-conversion assertions.
+struct PowerValues
 {
-    
-} const gPowerTests;
-// Demo workout fixture.
-const constexpr std::uint16_t demoFtpWatts{ 200 };
-const constexpr std::uint16_t topIntervalOneWatts{ 150 };
-const constexpr std::uint16_t topIntervalOneSubOneWatts{ 100 };
-const constexpr std::uint16_t topIntervalOneSubTwoWatts{ 120 };
-const constexpr std::uint16_t topIntervalTwoWatts{ 200 };
-const constexpr std::uint16_t topIntervalThreeWatts{ 100 };
+  static constexpr PowerType ftp{ 200 };
+  static constexpr PowerType absLower{ 100 };
+  static constexpr PowerType absUpper{ 200 };
+  static constexpr PowerType subAbsLower{ 110 };
+  static constexpr PowerType subAbsUpper{ 210 };
+  static constexpr PowerType relLower{ 50 };
+  static constexpr PowerType relUpper{ 100 };
+  static constexpr PowerType subRelLower{ 60 };
+  static constexpr PowerType subRelUpper{ 110 };
+  static constexpr std::uint8_t powerZone{ 4 };
+  static constexpr std::uint8_t subPowerZone{ 5 };
+};
+
+// Test values for the heart-rate workouts: max heart rate and the intensity
+// bounds used by the heart-rate fixture and the conversion assertions.
+// heartRateZone is the zone those conversions land in.
+struct HeartRateValues
+{
+  static constexpr HrType maxHR{ 180 };
+  static constexpr HrType absLower{ 135 };
+  static constexpr HrType absUpper{ 162 };
+  static constexpr HrType relLower{ 75 };
+  static constexpr HrType relUpper{ 90 };
+  static constexpr HrType heartRateZone{ 3 };
+};
+
+// Power-fixture durations in seconds (top-level intervals and sub-intervals).
 const constexpr int topIntervalOneSeconds{ 60 };
 const constexpr int topIntervalOneSubSeconds{ 30 };
 const constexpr int topIntervalTwoSeconds{ 45 };
 const constexpr int topIntervalThreeSeconds{ 60 };
 
-// Zone workout fixture.
+// Zone-workout fixture: duration of each zone interval.
 const constexpr int zoneSeconds{ 30 };
 
 // Round-trip fixture.
@@ -78,20 +98,18 @@ const constexpr double comparisonTolerance{ 1e-9 };
 const constexpr std::ptrdiff_t expectedZoneCount{ 7 };
 const constexpr std::uint16_t zoneAboveRange{ 8 };
 
-// Unit-conversion fixtures. Demo workout: FTP 200, interval zero 150 W.
-// 150 W is 75 %FTP and lies in power zone 2 (55-75 %FTP); editing to
-// 60 %FTP writes 120 W.
-const constexpr int topIntervalOnePercentFtp{ 75 };
-const constexpr int topIntervalOnePowerZone{ 2 };
+// Unit-conversion fixtures. Power workout: FTP 200 (PowerValues::ftp),
+// interval zero 100-200 W. 100 W is 50 %FTP and lies in power zone 1
+// (0-54 %FTP); interval one spans 50-100 %FTP and displays as 100 W in the
+// default watts unit. Editing interval zero to 60 %FTP writes 120 W.
+const constexpr int topIntervalOnePowerZone{ 1 };
+const constexpr std::uint16_t topIntervalTwoDisplayedWatts{ 100 };
 const constexpr int editedPercentFtp{ 60 };
 const constexpr std::uint16_t editedPercentFtpWatts{ 120 };
 
-// Heart-rate conversion fixtures. Max heart rate 180: 90 bpm is 50 %maxHR
-// and lies in heart rate zone 1 (50-60 %).
-const constexpr std::uint8_t heartRateMax{ 180 };
-const constexpr std::uint16_t heartRateBpm{ 90 };
-const constexpr int percentMaxHr{ 50 };
-const constexpr int heartRateZoneOne{ 1 };
+// Heart-rate conversion fixture duration. The converted values live in
+// HeartRateValues (max heart rate 180: 135 bpm is 75 %maxHR and lies in
+// heart rate zone 3, 71-80 %).
 const constexpr int heartRateFixtureSeconds{ 60 };
 
 // Duration fixtures. 45 s is exactly 0.75 min; 20 s is 0.33 min (a
@@ -113,44 +131,38 @@ const constexpr int maxHeartRateTarget{ 100 };
 
 // ---- Fixtures ----
 
-// Three top-level intervals:
-//  0: topIntervalOneWatts / topIntervalOneSeconds, two sub-intervals
-//     (topIntervalOneSubOneWatts / topIntervalOneSubSeconds,
-//      topIntervalOneSubTwoWatts / topIntervalOneSubSeconds)
-//  1: topIntervalTwoWatts / topIntervalTwoSeconds, one repeat (no subs)
-//  2: topIntervalThreeWatts / topIntervalThreeSeconds, no children
-Workouts::Workout buildDemoWorkout ()
+// Power workout: three top-level intervals, one per power unit family:
+//  0: Watts pair PowerValues::absLower-absUpper / topIntervalOneSeconds,
+//     one sub-interval (subAbsLower-subAbsUpper /
+//     topIntervalOneSubSeconds)
+//  1: PercentFTP pair relLower-relUpper / topIntervalTwoSeconds, one
+//     repeat (no subs)
+//  2: PowerZone powerZone / topIntervalThreeSeconds, no children
+Workout powerWorkout ()
 {
-  using namespace Workouts;
-  Workout workout{ "Demo workout", "Demo notes." };
-  workout.setFtp (demoFtpWatts);
+  Workout workout{ "Test workout", "Test notes." };
+  workout.setFtp (PowerValues::ftp);
 
-  Interval first{ Intensity{ IntensityPair{ topIntervalOneWatts,
-                                            topIntervalOneWatts },
+  Interval first{ Intensity{ IntensityPair{ PowerValues::absLower,
+                                            PowerValues::absUpper },
                              IntensityUnit::Watts },
                   std::chrono::seconds{ topIntervalOneSeconds } };
   first.addSubInterval (
-      Interval{ Intensity{ IntensityPair{ topIntervalOneSubOneWatts,
-                                          topIntervalOneSubOneWatts },
-                           IntensityUnit::Watts },
-                std::chrono::seconds{ topIntervalOneSubSeconds } });
-  first.addSubInterval (
-      Interval{ Intensity{ IntensityPair{ topIntervalOneSubTwoWatts,
-                                          topIntervalOneSubTwoWatts },
+      Interval{ Intensity{ IntensityPair{ PowerValues::subAbsLower,
+                                          PowerValues::subAbsUpper },
                            IntensityUnit::Watts },
                 std::chrono::seconds{ topIntervalOneSubSeconds } });
   workout.addInterval (std::move (first));
 
-  Interval second{ Intensity{ IntensityPair{ topIntervalTwoWatts,
-                                             topIntervalTwoWatts },
-                              IntensityUnit::Watts },
+  Interval second{ Intensity{ IntensityPair{ PowerValues::relLower,
+                                             PowerValues::relUpper },
+                              IntensityUnit::PercentFTP },
                    std::chrono::seconds{ topIntervalTwoSeconds } };
   second.addRepeat (Repeat{ .begin = -1, .end = -1, .times = 3 });
   workout.addInterval (std::move (second));
 
-  Interval third{ Intensity{ IntensityPair{ topIntervalThreeWatts,
-                                            topIntervalThreeWatts },
-                             IntensityUnit::Watts },
+  Interval third{ Intensity{ PowerValues::powerZone,
+                             IntensityUnit::PowerZone },
                   std::chrono::seconds{ topIntervalThreeSeconds } };
   workout.addInterval (std::move (third));
 
@@ -158,9 +170,8 @@ Workouts::Workout buildDemoWorkout ()
 }
 
 // One interval per power zone (PowerZone unit, zone = row index + 1).
-Workouts::Workout buildZoneWorkout ()
+Workout zoneWorkout ()
 {
-  using namespace Workouts;
   Workout workout{ "Zone workout", "One interval per power zone." };
   for (std::size_t zone{ 1 };
        zone <= static_cast<std::size_t> (Colors::powerZoneCount); ++zone)
@@ -174,14 +185,15 @@ Workouts::Workout buildZoneWorkout ()
   return workout;
 }
 
-// Single heart-rate interval (heartRateBpm) for the heart-rate conversion
-// test. The max heart rate is global state the test sets separately.
-Workouts::Workout buildHeartRateWorkout ()
+// Heart-rate conversion fixture: one HeartRateBPM pair interval
+// (absLower-absUpper). The max heart rate is global state the test sets
+// separately.
+Workout heartRateWorkout ()
 {
-  using namespace Workouts;
   Workout workout{ "HR workout", "Heart-rate conversion fixture." };
   workout.addInterval (
-      Interval{ Intensity{ IntensityPair{ heartRateBpm, heartRateBpm },
+      Interval{ Intensity{ IntensityPair{ HeartRateValues::absLower,
+                                          HeartRateValues::absUpper },
                            IntensityUnit::HeartRateBPM },
                 std::chrono::seconds{ heartRateFixtureSeconds } });
   return workout;
@@ -328,7 +340,7 @@ export void registerUiTests ()
   registry.add ("model.parentForwarding",
                 [] (testing::FailureCollector &checks)
                   {
-                    auto workout{ buildDemoWorkout () };
+                    auto workout{ powerWorkout () };
                     QMainWindow window;
                     auto *model = getQtObjectPtr<WorkoutModel> (
                         &workout, Colors::zoneColors, &window);
@@ -350,7 +362,7 @@ export void registerUiTests ()
       "model.treeStructure",
       [] (testing::FailureCollector &checks)
         {
-          auto workout{ buildDemoWorkout () };
+          auto workout{ powerWorkout () };
           WorkoutModel model{ &workout, Colors::zoneColors };
 
           checks.checkEq (model.rowCount (), 3, "three top-level rows");
@@ -364,20 +376,14 @@ export void registerUiTests ()
               model.data (model.index (2, 0), Qt::DisplayRole).toString (),
               QStringLiteral ("Interval 3"), "third row text");
 
-          // Interval 0 carries two sub-interval rows.
-          checks.checkEq (model.rowCount (model.index (0, 0)), 2,
-                          "two sub-interval rows under interval 1");
+          // Interval 0 carries one sub-interval row.
+          checks.checkEq (model.rowCount (model.index (0, 0)), 1,
+                          "one sub-interval row under interval 1");
           checks.checkEq (model
                               .data (model.index (0, 0, model.index (0, 0)),
                                      Qt::DisplayRole)
                               .toString (),
                           QStringLiteral ("Interval 1"), "first sub row text");
-          checks.checkEq (model
-                              .data (model.index (1, 0, model.index (0, 0)),
-                                     Qt::DisplayRole)
-                              .toString (),
-                          QStringLiteral ("Interval 2"),
-                          "second sub row text");
 
           // Interval 1 carries one repeat row.
           checks.checkEq (model.rowCount (model.index (1, 0)), 1,
@@ -398,7 +404,7 @@ export void registerUiTests ()
       "model.pathRoundTrip",
       [] (testing::FailureCollector &checks)
         {
-          auto workout{ buildDemoWorkout () };
+          auto workout{ powerWorkout () };
           const auto &intervals{ workout.getIntervals () };
           WorkoutModel model{ &workout, Colors::zoneColors };
 
@@ -467,7 +473,7 @@ export void registerUiTests ()
           checks.checkEq (Colors::powerZoneCount, expectedZoneCount,
                           "exactly seven power zones");
 
-          auto workout{ buildZoneWorkout () };
+          auto workout{ zoneWorkout () };
           WorkoutModel model{ &workout, Colors::zoneColors };
 
           for (std::size_t zone{ 1 };
@@ -490,7 +496,7 @@ export void registerUiTests ()
       "model.repeatRows",
       [] (testing::FailureCollector &checks)
         {
-          auto workout{ buildDemoWorkout () };
+          auto workout{ powerWorkout () };
           WorkoutModel model{ &workout, Colors::zoneColors };
 
           const auto repeatIndex{ model.index (0, 0, model.index (1, 0)) };
@@ -511,7 +517,7 @@ export void registerUiTests ()
   registry.add ("model.recursionGuard",
                 [] (testing::FailureCollector &checks)
                   {
-                    auto workout{ buildDemoWorkout () };
+                    auto workout{ powerWorkout () };
                     WorkoutModel model{ &workout, Colors::zoneColors };
 
                     // onDataChanged() clears and rebuilds; clear() re-emits
@@ -524,8 +530,8 @@ export void registerUiTests ()
 
                     checks.checkEq (model.rowCount (), 3,
                                     "tree intact after repeated rebuilds");
-                    checks.checkEq (model.rowCount (model.index (0, 0)), 2,
-                                    "sub rows intact after rebuild");
+                    checks.checkEq (model.rowCount (model.index (0, 0)), 1,
+                                    "sub row intact after rebuild");
                     checks.checkEq (model.rowCount (model.index (1, 0)), 1,
                                     "repeat row intact after rebuild");
                   });
@@ -535,7 +541,7 @@ export void registerUiTests ()
       "view.plotMapping",
       [] (testing::FailureCollector &checks)
         {
-          auto workout{ buildDemoWorkout () };
+          auto workout{ powerWorkout () };
           WorkoutView view{ &workout, nullptr };
           view.resize (testViewWidth, testViewHeight);
           view.setMaxPower (plotMaxPower);
@@ -560,7 +566,7 @@ export void registerUiTests ()
   registry.add ("view.setterClamping",
                 [] (testing::FailureCollector &checks)
                   {
-                    auto workout{ buildDemoWorkout () };
+                    auto workout{ powerWorkout () };
                     WorkoutView view{ &workout, nullptr };
 
                     view.setMaxPower (belowClampFloor);
@@ -660,7 +666,7 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+          MainWindowUITests::loadWorkout (*window, powerWorkout ());
           const auto &intervals
               = MainWindowUITests::workout (*window)->getIntervals ();
 
@@ -701,11 +707,12 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+          MainWindowUITests::loadWorkout (*window, powerWorkout ());
           auto *tree{ MainWindowUITests::treeView (*window) };
           auto *model{ MainWindowUITests::treeModel (*window) };
 
-          // Top-level row 1: topIntervalTwoWatts / topIntervalTwoSeconds.
+          // Top-level row 1: relLower-relUpper %FTP / topIntervalTwoSeconds;
+          // the panel shows the low target converted to the default unit.
           selectRow (*tree, model->index (1, 0));
           checks.checkEq (MainWindowUITests::selectedPath (*window),
                           (std::vector<std::size_t>{ 1 }),
@@ -714,11 +721,11 @@ export void registerUiTests ()
                           NodeType::IntervalType, "node type is interval");
           checks.checkEq (
               MainWindowUITests::intensityValue (*window)->value (),
-              topIntervalTwoWatts, "intensity populated");
+              topIntervalTwoDisplayedWatts, "intensity populated");
           checks.checkEq (MainWindowUITests::durationValue (*window)->value (),
                           topIntervalTwoSeconds, "duration populated");
 
-          // Sub-interval row {0, 0}: topIntervalOneSubOneWatts /
+          // Sub-interval row {0, 0}: subAbsLower-subAbsUpper /
           // topIntervalOneSubSeconds.
           selectRow (*tree, model->index (0, 0, model->index (0, 0)));
           checks.checkEq (MainWindowUITests::selectedPath (*window),
@@ -726,7 +733,7 @@ export void registerUiTests ()
                           "sub interval path");
           checks.checkEq (
               MainWindowUITests::intensityValue (*window)->value (),
-              topIntervalOneSubOneWatts, "sub intensity populated");
+              PowerValues::subAbsLower, "sub intensity populated");
           checks.checkEq (MainWindowUITests::durationValue (*window)->value (),
                           topIntervalOneSubSeconds, "sub duration populated");
 
@@ -752,7 +759,7 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+          MainWindowUITests::loadWorkout (*window, powerWorkout ());
           auto *tree{ MainWindowUITests::treeView (*window) };
           auto *model{ MainWindowUITests::treeModel (*window) };
           auto *removeIntervalAction
@@ -780,7 +787,7 @@ export void registerUiTests ()
           checks.checkTrue (MainWindowUITests::selectedPath (*window).empty (),
                             "selection cleared after remove");
 
-          // Sub-interval add on interval 0 (two sub-intervals).
+          // Sub-interval add on interval 0 (one sub-interval).
           selectRow (*tree, model->index (0, 0));
           checks.checkTrue (
               MainWindowUITests::addSubIntervalButton (*window)->isEnabled (),
@@ -798,15 +805,15 @@ export void registerUiTests ()
 
           const auto &intervals
               = MainWindowUITests::workout (*window)->getIntervals ();
-          checks.checkEq ((*intervals.begin ()).getSubIntervals ().size (), 3,
+          checks.checkEq ((*intervals.begin ()).getSubIntervals ().size (), 2,
                           "sub-interval added");
-          checks.checkEq (model->rowCount (model->index (0, 0)), 3,
+          checks.checkEq (model->rowCount (model->index (0, 0)), 2,
                           "tree rows grew");
 
-          // Select the new sub-interval {0, 2} and remove it.
-          selectRow (*tree, model->index (2, 0, model->index (0, 0)));
+          // Select the new sub-interval {0, 1} and remove it.
+          selectRow (*tree, model->index (1, 0, model->index (0, 0)));
           checks.checkEq (MainWindowUITests::selectedPath (*window),
-                          (std::vector<std::size_t>{ 0, 2 }),
+                          (std::vector<std::size_t>{ 0, 1 }),
                           "sub row selected");
           checks.checkTrue (
               MainWindowUITests::removeSubIntervalButton (*window)
@@ -819,7 +826,7 @@ export void registerUiTests ()
           const auto intervalsAfterRemoval
               = MainWindowUITests::workout (*window)->getIntervals ();
           checks.checkEq (
-              (*intervalsAfterRemoval.begin ()).getSubIntervals ().size (), 2,
+              (*intervalsAfterRemoval.begin ()).getSubIntervals ().size (), 1,
               "sub-interval removed");
           checks.checkTrue (MainWindowUITests::selectedPath (*window).empty (),
                             "selection cleared after sub remove");
@@ -968,7 +975,7 @@ export void registerUiTests ()
           // same check openFile runs before loading.
           auto window{ std::make_unique<MainWindowUI> () };
 
-          auto valid{ buildZoneWorkout () };
+          auto valid{ zoneWorkout () };
           checks.checkTrue (
               MainWindowUITests::validatePowerZones (*window, valid)
                   .has_value (),
@@ -1055,7 +1062,7 @@ void registerWorkoutUnitTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+          MainWindowUITests::loadWorkout (*window, powerWorkout ());
           auto *tree{ MainWindowUITests::treeView (*window) };
           auto *model{ MainWindowUITests::treeModel (*window) };
           auto *intensitySpin{ MainWindowUITests::intensityValue (*window) };
@@ -1063,16 +1070,16 @@ void registerWorkoutUnitTests ()
           auto *workout{ MainWindowUITests::workout (*window) };
 
           selectRow (*tree, model->index (0, 0));
-          checks.checkEq (intensitySpin->value (), topIntervalOneWatts,
+          checks.checkEq (intensitySpin->value (), PowerValues::absLower,
                           "watts shown by default");
           checks.checkTrue (intensitySpin->suffix ().contains ("Watt"),
                             "suffix follows the unit");
 
-          // 150 W at FTP 200 is 75 %FTP (getPercentFTP).
+          // 100 W at FTP 200 is 50 %FTP (getPercentFTP).
           intensityBox->setCurrentIndex (intensityUnitIndex (
               *intensityBox, Workouts::IntensityUnit::PercentFTP));
-          checks.checkEq (intensitySpin->value (), topIntervalOnePercentFtp,
-                          "150 W converts to 75 %FTP");
+          checks.checkEq (intensitySpin->value (), PowerValues::relLower,
+                          "100 W converts to 50 %FTP");
           checks.checkTrue (intensitySpin->suffix ().contains ("%"),
                             "suffix follows the unit");
           const auto &intensity
@@ -1080,30 +1087,30 @@ void registerWorkoutUnitTests ()
                     .value ()
                     ->getIntensity ();
           checks.checkEq (intensity.getTarget (Workouts::Level::Low),
-                          topIntervalOnePercentFtp,
+                          PowerValues::relLower,
                           "model stores the converted value");
           checks.checkEq (intensity.getType (),
                           Workouts::IntensityUnit::PercentFTP,
                           "model unit follows the combo");
 
-          // Switching back converts through getWatts: 75 %FTP -> 150 W.
+          // Switching back converts through getWatts: 50 %FTP -> 100 W.
           intensityBox->setCurrentIndex (intensityUnitIndex (
               *intensityBox, Workouts::IntensityUnit::Watts));
-          checks.checkEq (intensitySpin->value (), topIntervalOneWatts,
-                          "75 %FTP converts back to 150 W");
+          checks.checkEq (intensitySpin->value (), PowerValues::absLower,
+                          "50 %FTP converts back to 100 W");
           checks.checkEq (workout->intervalAt (std::vector<std::size_t>{ 0 })
                               .value ()
                               ->getIntensity ()
                               .getTarget (Workouts::Level::Low),
-                          topIntervalOneWatts, "model stores watts again");
+                          PowerValues::absLower, "model stores watts again");
 
-          // 150 W is power zone 2: 75 %FTP lies in the 55-75 %FTP band
+          // 100 W is power zone 1: 50 %FTP lies in the 0-54 %FTP band
           // (getPowerZone). Zone -> watts is lossy (zone lower bound), so the
           // edit step below sets its value explicitly.
           intensityBox->setCurrentIndex (intensityUnitIndex (
               *intensityBox, Workouts::IntensityUnit::PowerZone));
           checks.checkEq (intensitySpin->value (), topIntervalOnePowerZone,
-                          "150 W is power zone 2");
+                          "100 W is power zone 1");
 
           // Editing in %FTP writes through; the watts display converts.
           intensityBox->setCurrentIndex (intensityUnitIndex (
@@ -1119,13 +1126,13 @@ void registerWorkoutUnitTests ()
           checks.checkEq (intensitySpin->value (), editedPercentFtpWatts,
                           "60 %FTP displays as 120 W");
 
-          // The sub-interval input converts too: 150 W -> 75 %FTP.
+          // The sub-interval input converts too: 100 W -> 50 %FTP.
           auto *subIntensitySpin
               = MainWindowUITests::subIntervalIntensity (*window);
-          subIntensitySpin->setValue (topIntervalOneWatts);
+          subIntensitySpin->setValue (PowerValues::absLower);
           intensityBox->setCurrentIndex (intensityUnitIndex (
               *intensityBox, Workouts::IntensityUnit::PercentFTP));
-          checks.checkEq (subIntensitySpin->value (), topIntervalOnePercentFtp,
+          checks.checkEq (subIntensitySpin->value (), PowerValues::relLower,
                           "sub-interval input converts to %FTP");
         });
 
@@ -1135,7 +1142,7 @@ void registerWorkoutUnitTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+          MainWindowUITests::loadWorkout (*window, powerWorkout ());
           auto *tree{ MainWindowUITests::treeView (*window) };
           auto *model{ MainWindowUITests::treeModel (*window) };
           auto *durationSpin{ MainWindowUITests::durationValue (*window) };
@@ -1260,7 +1267,7 @@ void registerWorkoutUnitTests ()
           // Declining keeps the workout intact.
           {
             auto window{ std::make_unique<MainWindowUI> () };
-            MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+            MainWindowUITests::loadWorkout (*window, powerWorkout ());
             auto *tree{ MainWindowUITests::treeView (*window) };
             auto *model{ MainWindowUITests::treeModel (*window) };
             selectRow (*tree, model->index (0, 0));
@@ -1282,7 +1289,7 @@ void registerWorkoutUnitTests ()
           // Accepting erases the intervals and the selection.
           {
             auto window{ std::make_unique<MainWindowUI> () };
-            MainWindowUITests::loadWorkout (*window, buildDemoWorkout ());
+            MainWindowUITests::loadWorkout (*window, powerWorkout ());
             auto *tree{ MainWindowUITests::treeView (*window) };
             auto *model{ MainWindowUITests::treeModel (*window) };
             selectRow (*tree, model->index (0, 0));
@@ -1327,27 +1334,29 @@ void registerWorkoutUnitTests ()
 
           // Heart-rate basis on the empty workout (no confirmation dialog);
           // setting the global max heart rate unlocks the HR units.
-          MainWindowUITests::workout (*window)->setMaxHeartRate (heartRateMax);
+          MainWindowUITests::workout (*window)->setMaxHeartRate (
+              HeartRateValues::maxHR);
           typeBox->setCurrentIndex (1);
           checks.checkEq (intensityBox->count (), heartRateUnitCount,
                           "HR units offered once max heart rate is set");
 
-          // One 90 bpm interval; bpm is shown as-is (getHeartRateBPM).
-          MainWindowUITests::loadWorkout (*window, buildHeartRateWorkout ());
+          // One 135-162 bpm interval; bpm is shown as-is (getHeartRateBPM).
+          MainWindowUITests::loadWorkout (*window, heartRateWorkout ());
           selectRow (*tree, model->index (0, 0));
-          checks.checkEq (intensitySpin->value (), heartRateBpm,
+          checks.checkEq (intensitySpin->value (), HeartRateValues::absLower,
                           "bpm shown as-is");
 
-          // 90 bpm at a 180 max heart rate is 50 %maxHR (getPercentMaxHR).
+          // 135 bpm at a 180 max heart rate is 75 %maxHR (getPercentMaxHR).
           intensityBox->setCurrentIndex (intensityUnitIndex (
               *intensityBox, Workouts::IntensityUnit::PercentMaxHR));
-          checks.checkEq (intensitySpin->value (), percentMaxHr,
-                          "90 bpm converts to 50 %maxHR");
+          checks.checkEq (intensitySpin->value (), HeartRateValues::relLower,
+                          "135 bpm converts to 75 %maxHR");
 
-          // 50 %maxHR is heart rate zone 1 (50-60 %) (getHeartRateZone).
+          // 75 %maxHR is heart rate zone 3 (71-80 %) (getHeartRateZone).
           intensityBox->setCurrentIndex (intensityUnitIndex (
               *intensityBox, Workouts::IntensityUnit::HeartRateZone));
-          checks.checkEq (intensitySpin->value (), heartRateZoneOne,
-                          "50 %maxHR is heart rate zone 1");
+          checks.checkEq (intensitySpin->value (),
+                          HeartRateValues::heartRateZone,
+                          "75 %maxHR is heart rate zone 3");
         });
 }
