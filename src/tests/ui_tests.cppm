@@ -17,8 +17,9 @@ namespace
 
 using namespace Workouts;
 
-// Test values for the power workouts: FTP and the intensity bounds used by
-// the power fixtures and the unit-conversion assertions.
+// Test values for the power workouts: FTP, the intensity bounds used by the
+// power fixtures and the unit-conversion assertions, and the fixture
+// durations in seconds.
 struct PowerValues
 {
   static constexpr PowerType ftp{ 200 };
@@ -32,11 +33,18 @@ struct PowerValues
   static constexpr PowerType subRelUpper{ 110 };
   static constexpr std::uint8_t powerZone{ 4 };
   static constexpr std::uint8_t subPowerZone{ 5 };
+  // Interval numbering matches the tree's "Interval N" rows.
+  static constexpr int intervalOneSeconds{ 60 };
+  static constexpr int intervalOneSubSeconds{ 30 };
+  static constexpr int intervalTwoSeconds{ 45 };
+  static constexpr int intervalThreeSeconds{ 60 };
+  static constexpr int zoneSeconds{ 30 };
 };
 
-// Test values for the heart-rate workouts: max heart rate and the intensity
-// bounds used by the heart-rate fixture and the conversion assertions.
-// heartRateZone is the zone those conversions land in.
+// Test values for the heart-rate workouts: max heart rate, the intensity
+// bounds used by the heart-rate fixture and the conversion assertions, and
+// the fixture duration in seconds. heartRateZone is the zone those
+// conversions land in.
 struct HeartRateValues
 {
   static constexpr HrType maxHR{ 180 };
@@ -45,26 +53,8 @@ struct HeartRateValues
   static constexpr HrType relLower{ 75 };
   static constexpr HrType relUpper{ 90 };
   static constexpr HrType heartRateZone{ 3 };
+  static constexpr int intervalSeconds{ 60 };
 };
-
-// Power-fixture durations in seconds (top-level intervals and sub-intervals).
-const constexpr int topIntervalOneSeconds{ 60 };
-const constexpr int topIntervalOneSubSeconds{ 30 };
-const constexpr int topIntervalTwoSeconds{ 45 };
-const constexpr int topIntervalThreeSeconds{ 60 };
-
-// Zone-workout fixture: duration of each zone interval.
-const constexpr int zoneSeconds{ 30 };
-
-// Round-trip fixture.
-const constexpr std::uint16_t roundTripFtpWatts{ 200 };
-const constexpr std::uint16_t roundTripParentWatts{ 180 };
-const constexpr std::uint16_t roundTripSubOneWatts{ 140 };
-const constexpr std::uint16_t roundTripSubTwoWatts{ 160 };
-const constexpr std::uint16_t roundTripSoloWatts{ 120 };
-const constexpr int roundTripParentSeconds{ 90 };
-const constexpr int roundTripSubSeconds{ 45 };
-const constexpr int roundTripSoloSeconds{ 30 };
 
 // View tests.
 const constexpr int testViewWidth{ 800 };
@@ -107,11 +97,6 @@ const constexpr std::uint16_t topIntervalTwoDisplayedWatts{ 100 };
 const constexpr int editedPercentFtp{ 60 };
 const constexpr std::uint16_t editedPercentFtpWatts{ 120 };
 
-// Heart-rate conversion fixture duration. The converted values live in
-// HeartRateValues (max heart rate 180: 135 bpm is 75 %maxHR and lies in
-// heart rate zone 3, 71-80 %).
-const constexpr int heartRateFixtureSeconds{ 60 };
-
 // Duration fixtures. 45 s is exactly 0.75 min; 20 s is 0.33 min (a
 // repeating decimal), so editing 0.33 min rounds 19.8 s up to 20 s.
 const constexpr double durationInMinutes{ 0.75 }; // 45 s
@@ -132,12 +117,11 @@ const constexpr int maxHeartRateTarget{ 100 };
 // ---- Fixtures ----
 
 // Power workout: three top-level intervals, one per power unit family:
-//  0: Watts pair PowerValues::absLower-absUpper / topIntervalOneSeconds,
-//     one sub-interval (subAbsLower-subAbsUpper /
-//     topIntervalOneSubSeconds)
-//  1: PercentFTP pair relLower-relUpper / topIntervalTwoSeconds, one
+//  0: Watts pair PowerValues::absLower-absUpper / intervalOneSeconds,
+//     one sub-interval (subAbsLower-subAbsUpper / intervalOneSubSeconds)
+//  1: PercentFTP pair relLower-relUpper / intervalTwoSeconds, one
 //     repeat (no subs)
-//  2: PowerZone powerZone / topIntervalThreeSeconds, no children
+//  2: PowerZone powerZone / intervalThreeSeconds, no children
 Workout powerWorkout ()
 {
   Workout workout{ "Test workout", "Test notes." };
@@ -146,24 +130,24 @@ Workout powerWorkout ()
   Interval first{ Intensity{ IntensityPair{ PowerValues::absLower,
                                             PowerValues::absUpper },
                              IntensityUnit::Watts },
-                  std::chrono::seconds{ topIntervalOneSeconds } };
+                  std::chrono::seconds{ PowerValues::intervalOneSeconds } };
   first.addSubInterval (
       Interval{ Intensity{ IntensityPair{ PowerValues::subAbsLower,
                                           PowerValues::subAbsUpper },
                            IntensityUnit::Watts },
-                std::chrono::seconds{ topIntervalOneSubSeconds } });
+                std::chrono::seconds{ PowerValues::intervalOneSubSeconds } });
   workout.addInterval (std::move (first));
 
   Interval second{ Intensity{ IntensityPair{ PowerValues::relLower,
                                              PowerValues::relUpper },
                               IntensityUnit::PercentFTP },
-                   std::chrono::seconds{ topIntervalTwoSeconds } };
+                   std::chrono::seconds{ PowerValues::intervalTwoSeconds } };
   second.addRepeat (Repeat{ .begin = -1, .end = -1, .times = 3 });
   workout.addInterval (std::move (second));
 
   Interval third{ Intensity{ PowerValues::powerZone,
                              IntensityUnit::PowerZone },
-                  std::chrono::seconds{ topIntervalThreeSeconds } };
+                  std::chrono::seconds{ PowerValues::intervalThreeSeconds } };
   workout.addInterval (std::move (third));
 
   return workout;
@@ -180,7 +164,7 @@ Workout zoneWorkout ()
           Intensity{ IntensityPair{ static_cast<std::uint16_t> (zone),
                                     static_cast<std::uint16_t> (zone) },
                      IntensityUnit::PowerZone },
-          std::chrono::seconds{ zoneSeconds } });
+          std::chrono::seconds{ PowerValues::zoneSeconds } });
     }
   return workout;
 }
@@ -195,36 +179,39 @@ Workout heartRateWorkout ()
       Interval{ Intensity{ IntensityPair{ HeartRateValues::absLower,
                                           HeartRateValues::absUpper },
                            IntensityUnit::HeartRateBPM },
-                std::chrono::seconds{ heartRateFixtureSeconds } });
+                std::chrono::seconds{ HeartRateValues::intervalSeconds } });
   return workout;
 }
 
-// Round-trip fixture: watts-only, no repeats (the plan format normalises
-// repeats on read and only writes them for intervals with sub-intervals).
-Workouts::Workout buildRoundTripWorkout ()
+// Round-trip fixture built from the shared power values: watts-only, no
+// repeats (the plan format normalises repeats on read and only writes them
+// for intervals with sub-intervals). The test compares the saved workout
+// against the reopened one, so reusing the fixture values is enough; the
+// two intensity pairs alternate so neighbouring intervals stay distinct.
+Workout roundTripWorkout ()
 {
-  using namespace Workouts;
   Workout workout{ "Round trip", "Save and reopen." };
-  workout.setFtp (roundTripFtpWatts);
+  workout.setFtp (PowerValues::ftp);
 
-  Interval parent{ Intensity{ IntensityPair{ roundTripParentWatts,
-                                             roundTripParentWatts },
+  Interval parent{ Intensity{ IntensityPair{ PowerValues::absLower,
+                                             PowerValues::absUpper },
                               IntensityUnit::Watts },
-                   std::chrono::seconds{ roundTripParentSeconds } };
+                   std::chrono::seconds{ PowerValues::intervalOneSeconds } };
+  parent.addSubInterval (
+      Interval{ Intensity{ IntensityPair{ PowerValues::subAbsLower,
+                                          PowerValues::subAbsUpper },
+                           IntensityUnit::Watts },
+                std::chrono::seconds{ PowerValues::intervalTwoSeconds } });
   parent.addSubInterval (Interval{
-      Intensity{ IntensityPair{ roundTripSubOneWatts, roundTripSubOneWatts },
+      Intensity{ IntensityPair{ PowerValues::absLower, PowerValues::absUpper },
                  IntensityUnit::Watts },
-      std::chrono::seconds{ roundTripSubSeconds } });
-  parent.addSubInterval (Interval{
-      Intensity{ IntensityPair{ roundTripSubTwoWatts, roundTripSubTwoWatts },
-                 IntensityUnit::Watts },
-      std::chrono::seconds{ roundTripSubSeconds } });
+      std::chrono::seconds{ PowerValues::intervalTwoSeconds } });
   workout.addInterval (std::move (parent));
 
-  Interval solo{ Intensity{
-                     IntensityPair{ roundTripSoloWatts, roundTripSoloWatts },
-                     IntensityUnit::Watts },
-                 std::chrono::seconds{ roundTripSoloSeconds } };
+  Interval solo{ Intensity{ IntensityPair{ PowerValues::subAbsLower,
+                                           PowerValues::subAbsUpper },
+                            IntensityUnit::Watts },
+                 std::chrono::seconds{ PowerValues::zoneSeconds } };
   workout.addInterval (std::move (solo));
 
   return workout;
@@ -711,7 +698,7 @@ export void registerUiTests ()
           auto *tree{ MainWindowUITests::treeView (*window) };
           auto *model{ MainWindowUITests::treeModel (*window) };
 
-          // Top-level row 1: relLower-relUpper %FTP / topIntervalTwoSeconds;
+          // Top-level row 1: relLower-relUpper %FTP / intervalTwoSeconds;
           // the panel shows the low target converted to the default unit.
           selectRow (*tree, model->index (1, 0));
           checks.checkEq (MainWindowUITests::selectedPath (*window),
@@ -723,10 +710,11 @@ export void registerUiTests ()
               MainWindowUITests::intensityValue (*window)->value (),
               topIntervalTwoDisplayedWatts, "intensity populated");
           checks.checkEq (MainWindowUITests::durationValue (*window)->value (),
-                          topIntervalTwoSeconds, "duration populated");
+                          PowerValues::intervalTwoSeconds,
+                          "duration populated");
 
           // Sub-interval row {0, 0}: subAbsLower-subAbsUpper /
-          // topIntervalOneSubSeconds.
+          // intervalOneSubSeconds.
           selectRow (*tree, model->index (0, 0, model->index (0, 0)));
           checks.checkEq (MainWindowUITests::selectedPath (*window),
                           (std::vector<std::size_t>{ 0, 0 }),
@@ -735,7 +723,8 @@ export void registerUiTests ()
               MainWindowUITests::intensityValue (*window)->value (),
               PowerValues::subAbsLower, "sub intensity populated");
           checks.checkEq (MainWindowUITests::durationValue (*window)->value (),
-                          topIntervalOneSubSeconds, "sub duration populated");
+                          PowerValues::intervalOneSubSeconds,
+                          "sub duration populated");
 
           // Repeat row: every editing control disabled.
           selectRow (*tree, model->index (0, 0, model->index (1, 0)));
@@ -885,7 +874,7 @@ export void registerUiTests ()
       "file.openSaveRoundTrip",
       [] (testing::FailureCollector &checks)
         {
-          auto original{ buildRoundTripWorkout () };
+          auto original{ roundTripWorkout () };
           const auto tempDir = std::filesystem::temp_directory_path ()
                                / "workouteditor_ui_tests";
           std::filesystem::create_directories (tempDir);
@@ -981,7 +970,7 @@ export void registerUiTests ()
                   .has_value (),
               "zones 1-7 accepted");
 
-          auto invalid{ buildRoundTripWorkout () };
+          auto invalid{ roundTripWorkout () };
           const auto target
               = invalid.intervalAt (std::vector<std::size_t>{ 0 });
           checks.checkTrue (target.has_value (),
@@ -1151,7 +1140,8 @@ void registerWorkoutUnitTests ()
 
           // Interval 1 lasts 45 seconds.
           selectRow (*tree, model->index (1, 0));
-          checks.checkEq (durationSpin->value (), topIntervalTwoSeconds,
+          checks.checkEq (durationSpin->value (),
+                          PowerValues::intervalTwoSeconds,
                           "seconds shown by default");
           checks.checkTrue (durationSpin->suffix ().contains ("sec"),
                             "suffix follows the unit");
@@ -1166,7 +1156,8 @@ void registerWorkoutUnitTests ()
                               .value ()
                               ->getDuration ()
                               .count (),
-                          topIntervalTwoSeconds, "model still stores seconds");
+                          PowerValues::intervalTwoSeconds,
+                          "model still stores seconds");
 
           // Editing 2.5 min writes 150 s to the model.
           durationSpin->setValue (durationMinutesEdit);
