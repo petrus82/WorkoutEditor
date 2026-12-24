@@ -377,8 +377,8 @@ export void registerRepeatTests ()
           auto *model{ fixture.treeModel () };
           checks.requireTrue (model != nullptr, "tree model exists");
           checks.checkEq (model->rowCount (QModelIndex{}), 1,
-                          "one top-level row");
-          const auto parentIndex{ model->index (0, 0) };
+                          "one top-level row (the workout)");
+          const auto parentIndex{ model->index (0, 0, model->index (0, 0)) };
           checks.checkEq (
               model->data (parentIndex, Qt::DisplayRole).toString (),
               QStringLiteral ("Interval 1"), "parent row text");
@@ -461,7 +461,8 @@ export void registerRepeatTests ()
                             "remove disabled after removal");
           auto *model{ fixture.treeModel () };
           checks.requireTrue (model != nullptr, "tree model exists");
-          checks.checkEq (model->rowCount (model->index (1, 0)), 0,
-                          "tree repeat row removed");
+          checks.checkEq (
+              model->rowCount (model->index (1, 0, model->index (0, 0))), 0,
+              "tree repeat row removed");
         });
 }

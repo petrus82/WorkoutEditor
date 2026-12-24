@@ -406,15 +406,19 @@ public:
 
     auto *nameLabel = getQtObjectPtr<QLabel> (tr ("Workout name"));
     auto *name = getQtObjectPtr<QLineEdit> ();
+    m_workoutNameEdit = name;
     name->setPlaceholderText (tr ("Workout name"));
     nameLabel->setBuddy (name);
     detailsLayout->addWidget (nameLabel);
     detailsLayout->addSpacing (labelFieldSpacing);
     detailsLayout->addWidget (name);
     detailsLayout->addSpacing (fieldSpacing);
+    QObject::connect (name, &QLineEdit::textChanged, this,
+                      &MainWindowUI::onWorkoutNameChanged);
 
     auto *notesLabel = getQtObjectPtr<QLabel> (tr ("Workout notes"));
     auto *notes = getQtObjectPtr<QPlainTextEdit> (workoutDetails);
+    m_workoutNotesEdit = notes;
     notes->setPlaceholderText (tr ("Enter workout notes..."));
     notes->setFixedHeight ((notes->fontMetrics ().lineSpacing () * 2)
                            + notes->contentsMargins ().top ()
@@ -424,6 +428,8 @@ public:
     detailsLayout->addWidget (notesLabel);
     detailsLayout->addSpacing (labelFieldSpacing);
     detailsLayout->addWidget (notes);
+    QObject::connect (notes, &QPlainTextEdit::textChanged, this,
+                      &MainWindowUI::onWorkoutNotesChanged);
     detailsLayout->addSpacing (fieldSpacing);
     detailsLayout->setContentsMargins (groupBoxMargins);
 
@@ -437,17 +443,16 @@ public:
     statisticsLayout->setHorizontalSpacing (formHorizontalSpacing);
     statisticsLayout->setVerticalSpacing (statisticsRowSpacing);
 
-    auto *duration = getQtObjectPtr<QLabel> (tr ("01:00:00"), statistics);
+    auto *duration = getQtObjectPtr<QLabel> (tr ("00:00:00"), statistics);
+    m_statDurationLabel = duration;
     auto *tss = getQtObjectPtr<QLabel> (tr ("—"), statistics);
+    m_statTssLabel = tss;
     auto *intensityFactor = getQtObjectPtr<QLabel> (tr ("—"), statistics);
-    auto *averagePower = getQtObjectPtr<QLabel> (tr ("—"), statistics);
-    auto *maximumPower = getQtObjectPtr<QLabel> (tr ("—"), statistics);
+    m_statIntensityFactorLabel = intensityFactor;
 
     statisticsLayout->addRow (tr ("Total duration"), duration);
     statisticsLayout->addRow (tr ("TSS"), tss);
     statisticsLayout->addRow (tr ("Intensity factor"), intensityFactor);
-    statisticsLayout->addRow (tr ("Average power"), averagePower);
-    statisticsLayout->addRow (tr ("Maximum power"), maximumPower);
 
     workoutLayout->addWidget (statistics);
 
@@ -922,12 +927,22 @@ private:
     m_selectedPath = std::move (path);
     m_selectedNodeType = nodeType;
 
-    const auto interval{ m_workout->intervalAt (m_selectedPath) };
-    if (interval)
+    if (nodeType == NodeType::WorkoutType)
       {
-        populateIntervalPanel (interval.value ());
+        // The workout root: show the workout panel (name, notes and
+        // statistics) instead of the interval panel.
+        populateWorkoutPanel ();
+        m_rightPanelStack->setCurrentIndex (workoutPanelIndex);
       }
-    m_rightPanelStack->setCurrentIndex (intervalPanelIndex);
+    else
+      {
+        const auto interval{ m_workout->intervalAt (m_selectedPath) };
+        if (interval)
+          {
+            populateIntervalPanel (interval.value ());
+          }
+        m_rightPanelStack->setCurrentIndex (intervalPanelIndex);
+      }
     updateButtonStates ();
   }
 
@@ -953,7 +968,7 @@ private:
 
   void selectTopLevelRow (std::size_t row)
   {
-    const auto index{ m_workoutTreeModel->index (static_cast<int> (row), 0) };
+    const auto index{ m_workoutTreeModel->intervalIndex (row) };
     if (index.isValid ())
       {
         m_treeView->selectionModel ()->select (
@@ -992,6 +1007,76 @@ private:
     populateSubIntervalList (interval);
     populateRepeatControls (interval);
     m_populatingFields = false;
+  }
+
+  // Fills the workout panel from the workout: name, notes and the
+  // statistics labels. The guard keeps textChanged from writing the
+  // populated values back into the workout.
+  void populateWorkoutPanel ()
+  {
+    m_populatingFields = true;
+    m_workoutNameEdit->setText (
+        QString::fromStdString (m_workout->getName ()));
+    m_workoutNotesEdit->setPlainText (
+        QString::fromStdString (m_workout->getNotes ()));
+    m_populatingFields = false;
+    updateWorkoutStatistics ();
+  }
+
+  // Writes the name edit back to the workout and keeps the tree root row
+  // in sync. Runs only for user edits; population is guarded.
+  void onWorkoutNameChanged (const QString &name)
+  {
+    if (m_populatingFields)
+      {
+        return;
+      }
+    m_workout->setName (name.toStdString ());
+    if (auto *root{ m_workoutTreeModel->workoutItem () }; root != nullptr)
+      {
+        root->setText (name);
+      }
+  }
+
+  // Writes the notes edit back to the workout. Runs only for user edits;
+  // population is guarded.
+  void onWorkoutNotesChanged ()
+  {
+    if (m_populatingFields)
+      {
+        return;
+      }
+    m_workout->setNotes (m_workoutNotesEdit->toPlainText ().toStdString ());
+  }
+
+  // Refreshes the statistics labels from the workout. The duration always
+  // resolves; TSS and intensity factor stay placeholders while the
+  // library cannot compute them (heart-rate workout, empty workout).
+  void updateWorkoutStatistics ()
+  {
+    m_statDurationLabel->setText (
+        formatDuration (m_workout->getTotalDuration ()));
+
+    const auto tss{ m_workout->getTSS () };
+    m_statTssLabel->setText (tss ? QString::number (tss.value ())
+                                 : QStringLiteral ("—"));
+
+    const auto intensityFactor{ m_workout->getIntensityFactor () };
+    m_statIntensityFactorLabel->setText (
+        intensityFactor ? QString::number (intensityFactor.value (), 'f',
+                                           intensityFactorDecimals)
+                        : QStringLiteral ("—"));
+  }
+
+  // Formats a duration as HH:MM:SS, the format the statistics labels use.
+  static QString formatDuration (std::chrono::seconds duration)
+  {
+    const auto totalSeconds{ duration.count () };
+    const auto hours{ totalSeconds / secondsPerHour };
+    const auto minutes{ (totalSeconds % secondsPerHour) / secondsPerMinute };
+    const auto seconds{ totalSeconds % secondsPerMinute };
+    return QString::fromStdString (
+        std::format ("{:02}:{:02}:{:02}", hours, minutes, seconds));
   }
 
   // Lists the selected interval's sub-intervals in the panel's list view.
@@ -1617,6 +1702,8 @@ private:
     // Every data change funnels through here, so the New button's state
     // stays in sync with the input existence.
     updateNewActionState ();
+    // The statistics labels follow every data change as well.
+    updateWorkoutStatistics ();
   }
 
 private:
@@ -1704,6 +1791,12 @@ private:
   // Right-panel stack and interval-panel widgets (assigned during
   // construction; handlers only run once the window is built).
   QStackedWidget *m_rightPanelStack{ nullptr };
+  // Workout-panel widgets: name/notes fields and the statistics labels.
+  QLineEdit *m_workoutNameEdit{ nullptr };
+  QPlainTextEdit *m_workoutNotesEdit{ nullptr };
+  QLabel *m_statDurationLabel{ nullptr };
+  QLabel *m_statTssLabel{ nullptr };
+  QLabel *m_statIntensityFactorLabel{ nullptr };
   QComboBox *m_workoutTypeBox{ nullptr };
   QLabel *m_capacityLabel{ nullptr };
   QSpinBox *m_ftpSpinBox{ nullptr };
@@ -1745,6 +1838,7 @@ private:
   };
 
   static constexpr int initialViewIndex{ 0 };
+  static constexpr int workoutPanelIndex{ 1 };
   static constexpr int intervalPanelIndex{ 2 };
   // The app's initial workout state; New restores exactly this state.
   static constexpr std::string_view initialWorkoutName{ "My workout" };
@@ -1757,8 +1851,10 @@ private:
   static constexpr int heartRateMinBpm{ 30 };
   static constexpr int heartRateMaxBpm{ 250 };
   static constexpr int secondsPerMinute{ 60 };
+  static constexpr int secondsPerHour{ 3600 };
   static constexpr double minDurationMinutes{ 0.01 };
   static constexpr int durationMinuteDecimals{ 2 };
+  static constexpr int intensityFactorDecimals{ 2 };
 };
 
 /**
@@ -1796,6 +1892,23 @@ public:
 
   static QStackedWidget *panelStack (MainWindowUI &window)
   { return window.m_rightPanelStack; }
+
+  static QLineEdit *workoutNameEdit (MainWindowUI &window)
+  { return window.m_workoutNameEdit; }
+
+  static QPlainTextEdit *workoutNotesEdit (MainWindowUI &window)
+  { return window.m_workoutNotesEdit; }
+
+  static QLabel *statDurationLabel (MainWindowUI &window)
+  { return window.m_statDurationLabel; }
+
+  static QLabel *statTssLabel (MainWindowUI &window)
+  { return window.m_statTssLabel; }
+
+  static QLabel *statIntensityFactorLabel (MainWindowUI &window)
+  { return window.m_statIntensityFactorLabel; }
+
+  static int workoutPanelIndex () { return MainWindowUI::workoutPanelIndex; }
 
   static QComboBox *workoutTypeBox (MainWindowUI &window)
   { return window.m_workoutTypeBox; }

@@ -16,8 +16,8 @@
 - [x] Connect `action: new` → new workout. — Confirms before erasing all existing data, then adopts the initial empty workout: clears intervals, filename and selection, and re-syncs the controls to the default units. The button is enabled only while input exists (intervals or an open file), so a click always confirms; a programmatic trigger on an empty workout is a no-op. Covered by `file.newActionState` / `file.newDeclineKeepsWorkout` / `file.newAcceptClearsWorkout` / `file.newOnEmptyWorkoutIsNoOp`.
 - [ ] Connect `action: quit` → close/quit.
 - [x] Wire the FTP `QSpinBox` `valueChanged` to `m_workout->setFtp(...)` and repaint/update.
-- [ ] Populate statistics labels (duration, TSS, intensity factor, average power, maximum power) — currently static/empty.
-- [ ] Wire name `QLineEdit` and notes `QPlainTextEdit` to `m_workout` (set name/notes) and update the model.
+- [x] Populate statistics labels (duration, TSS, intensity factor) from the workout. — Duration from `Workout::getTotalDuration` (HH:MM:SS), TSS and intensity factor from the workoutlib getters; both show "—" while the library cannot compute them (heart-rate workout, empty workout). The average/maximum power rows were removed as irrelevant for cycling workouts. Labels refresh on every data change via `refreshModelAndView`. Covered by `mainwindow.workoutStatistics`.
+- [x] Wire name `QLineEdit` and notes `QPlainTextEdit` to `m_workout` (set name/notes) and update the model. — Selecting the workout root populates the fields; edits write back through `setName`/`setNotes` (guarded against feedback while populating) and the tree root row follows the name. Covered by `mainwindow.workoutNameNotesEditing` / `mainwindow.workoutNodeSelection`.
 
 ## Interval panel
 - [x] Populate `subIntervalList` and `repeatList` models. — Populated on selection from the selected interval's sub-intervals/repeats. Covered by `repeat.beginEndAvailability` / `repeat.treeDisplay` / `repeat.removeRepeat`.
@@ -30,9 +30,9 @@
 
 ## Workout view / model
 - [ ] Call `WorkoutView::setMaxPower` / `setPowerStep` / `setMaxDuration` / `setDurationStep` (or derive them from the workout) so the plot uses actual workout data.
-- [ ] Recompute workout statistics on load/edit and on open/save.
+- [x] Recompute workout statistics on load/edit and on open/save. — `updateWorkoutStatistics` runs inside `refreshModelAndView`, so every data change (edits, FTP changes, load, new) refreshes the labels; saving changes no data and needs no recompute. Covered by `mainwindow.workoutStatistics`.
 - [x] Guard against `WorkoutModel::onDataChanged` recursion (`clear()` → `buildTree()` → `appendRow` → `dataChanged` → `onDataChanged`). — guard in place and covered by `model.recursionGuard` using a real `dataChanged` emission, explicit reentrant rebuild, and recursive tree comparison.
-- [ ] Refresh the model/view and statistics after open/save and after edits.
+- [x] Refresh the model/view and statistics after open/save and after edits. — `refreshModelAndView` reloads model and view, the New action state and the statistics labels; open routes through it like every data change.
 
 ## Housekeeping / project
 - [ ] Fix `CMakeLists.txt` install rule: `install(TARGETS ${LIBRARY_NAME} ...)` — `LIBRARY_NAME` is undefined. Remove or define it.

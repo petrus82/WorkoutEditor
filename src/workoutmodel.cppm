@@ -90,6 +90,26 @@ public:
     return static_cast<NodeType> (value.toInt ());
   }
 
+  // The workout root row (the single top-level row), or null when the
+  // model carries no workout.
+  QStandardItem *workoutItem () const
+  {
+    auto *root{ invisibleRootItem () };
+    return root->rowCount () > 0 ? root->child (0) : nullptr;
+  }
+
+  // QModelIndex of a top-level interval row below the workout root;
+  // invalid when the root is missing or the row is out of range.
+  QModelIndex intervalIndex (std::size_t row) const
+  {
+    const auto *root{ workoutItem () };
+    if (root == nullptr)
+      {
+        return {};
+      }
+    return index (static_cast<int> (row), 0, indexFromItem (root));
+  }
+
   void reload (const Workout *workout)
   {
     m_workout = workout;
@@ -116,15 +136,32 @@ private:
       {
         return;
       }
-    // Paths index top-level intervals only; the joined view from begin()
-    // additionally expands sub-intervals and repeats and must not be used
-    // for the top-level rows.
-    QStandardItem *parentItem = invisibleRootItem ();
+    // The workout itself is the single top-level row; every top-level
+    // interval hangs below it. Paths index top-level intervals only; the
+    // joined view from begin() additionally expands sub-intervals and
+    // repeats and must not be used for the top-level rows.
+    auto *rootItem
+        = new QStandardItem (QString::fromStdString (m_workout->getName ()));
+    rootItem->setEditable (false);
+    rootItem->setData (std::to_underlying (NodeType::WorkoutType),
+                       std::to_underlying (Roles::NodeRole));
+    setRowHeight (*rootItem);
+    invisibleRootItem ()->appendRow (rootItem);
+
     const auto intervals{ m_workout->getIntervals () };
     for (std::size_t row{ 0 }; row < intervals.size (); ++row)
       {
-        appendInterval (parentItem, { row });
+        appendInterval (rootItem, { row });
       }
+  }
+
+  // Uniform row height for every tree row (intervals, repeats, the
+  // workout root).
+  static void setRowHeight (QStandardItem &item)
+  {
+    QSize rowSize;
+    rowSize.setHeight (rowHeight);
+    item.setData (rowSize, Qt::SizeHintRole);
   }
 
   void appendInterval (QStandardItem *parentItem,
@@ -137,13 +174,6 @@ private:
                    std::to_underlying (Roles::NodeRole));
     item->setData (QVariant::fromValue (path),
                    std::to_underlying (Roles::PathRole));
-
-    auto setRowHeight = [] (QStandardItem *item)
-      {
-        QSize rowSize;
-        rowSize.setHeight (rowHeight);
-        item->setData (rowSize, Qt::SizeHintRole);
-      };
 
     // Get Interval color
     const Interval *interval = resolveInterval (path);
@@ -169,7 +199,7 @@ private:
       }
 
     item->setData (m_zoneColors.at (zoneIndex), Qt::DecorationRole);
-    setRowHeight (item);
+    setRowHeight (*item);
     parentItem->appendRow (item);
 
     // Add subIntervals
@@ -197,7 +227,7 @@ private:
             repeatItem->setData (
                 QIcon::fromTheme (QIcon::ThemeIcon::ObjectRotateRight),
                 Qt::DecorationRole);
-            setRowHeight (repeatItem);
+            setRowHeight (*repeatItem);
             item->appendRow (repeatItem);
           }
       }

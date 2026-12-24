@@ -85,6 +85,25 @@ export Workouts::Workout makeHeartRateWorkout ()
   return workout;
 }
 
+export struct StatisticsValues
+{
+  // One hour at exactly FTP keeps the statistics hand-computable:
+  // NP = FTP, IF = 1.00 and TSS = 100 (IF² · 3600 / 3600 · 100).
+  static constexpr std::chrono::seconds intervalDuration{ 3600 };
+};
+
+export Workouts::Workout makeStatisticsWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "Stats workout", "Statistics fixture." };
+  workout.setFtp (PowerValues::ftp);
+  workout.addInterval (
+      Interval{ Intensity{ IntensityPair{ PowerValues::ftp, PowerValues::ftp },
+                           IntensityUnit::Watts },
+                StatisticsValues::intervalDuration });
+  return workout;
+}
+
 export int intensityUnitIndex (QComboBox &box, Workouts::IntensityUnit unit)
 { return box.findData (QVariant::fromValue (std::to_underlying (unit))); }
 
@@ -264,6 +283,17 @@ public:
   QAction *removeIntervalAction () noexcept
   { return MainWindowUITests::removeIntervalAction (m_window); }
 
+  QLineEdit *workoutNameEdit () noexcept
+  { return MainWindowUITests::workoutNameEdit (m_window); }
+  QPlainTextEdit *workoutNotesEdit () noexcept
+  { return MainWindowUITests::workoutNotesEdit (m_window); }
+  QLabel *statDurationLabel () noexcept
+  { return MainWindowUITests::statDurationLabel (m_window); }
+  QLabel *statTssLabel () noexcept
+  { return MainWindowUITests::statTssLabel (m_window); }
+  QLabel *statIntensityFactorLabel () noexcept
+  { return MainWindowUITests::statIntensityFactorLabel (m_window); }
+
   QAction *newAction () noexcept
   { return m_window.findChild<QAction *> ("newAction"); }
   QAction *addIntervalAction () noexcept
@@ -314,7 +344,13 @@ public:
         return false;
       }
 
-    QModelIndex index;
+    // Intervals hang below the workout root row (the single top-level
+    // row), so the walk starts under it.
+    QModelIndex index = treeModel ()->index (0, 0);
+    if (!index.isValid ())
+      {
+        return false;
+      }
     for (const auto row : path)
       {
         if (row > static_cast<std::size_t> (std::numeric_limits<int>::max ()))

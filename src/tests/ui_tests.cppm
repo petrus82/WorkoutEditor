@@ -96,6 +96,11 @@ struct ExpectedTreeNode
   std::vector<ExpectedTreeNode> children;
 };
 
+// Index of a top-level interval row: the workout itself is the single
+// top-level row and every interval hangs below it.
+QModelIndex intervalIndex (const WorkoutModel &model, int row)
+{ return model.index (row, 0, model.index (0, 0)); }
+
 void checkTree (const WorkoutModel &model, const QModelIndex &parent,
                 const std::vector<ExpectedTreeNode> &expected,
                 testing::FailureCollector &checks)
@@ -163,37 +168,37 @@ export void registerUiTests ()
           auto workout{ makePowerWorkout () };
           WorkoutModel model{ &workout, Colors::zoneColors };
 
-          checks.checkEq (model.rowCount (), 3, "three top-level rows");
+          // The workout itself is the single top-level row; every
+          // interval hangs below it.
+          checks.checkEq (model.rowCount (), 1, "workout root row");
+          const auto workoutIndex{ model.index (0, 0) };
           checks.checkEq (
-              model.data (model.index (0, 0), Qt::DisplayRole).toString (),
-              QStringLiteral ("Interval 1"), "first row text");
-          checks.checkEq (
-              model.data (model.index (1, 0), Qt::DisplayRole).toString (),
-              QStringLiteral ("Interval 2"), "second row text");
-          checks.checkEq (
-              model.data (model.index (2, 0), Qt::DisplayRole).toString (),
-              QStringLiteral ("Interval 3"), "third row text");
+              model.data (workoutIndex, Qt::DisplayRole).toString (),
+              QStringLiteral ("Test workout"), "root row text");
+          checks.checkEq (model.rowCount (workoutIndex), 3,
+                          "three intervals below the workout");
 
           // Interval 0 carries one sub-interval row.
-          checks.checkEq (model.rowCount (model.index (0, 0)), 1,
+          const auto firstInterval{ model.index (0, 0, workoutIndex) };
+          checks.checkEq (model.rowCount (firstInterval), 1,
                           "one sub-interval row under interval 1");
-          checks.checkEq (model
-                              .data (model.index (0, 0, model.index (0, 0)),
-                                     Qt::DisplayRole)
-                              .toString (),
-                          QStringLiteral ("Interval 1"), "first sub row text");
+          checks.checkEq (
+              model.data (model.index (0, 0, firstInterval), Qt::DisplayRole)
+                  .toString (),
+              QStringLiteral ("Interval 1"), "first sub row text");
 
           // Interval 1 carries one repeat row.
-          checks.checkEq (model.rowCount (model.index (1, 0)), 1,
+          const auto secondInterval{ model.index (1, 0, workoutIndex) };
+          checks.checkEq (model.rowCount (secondInterval), 1,
                           "one repeat row under interval 2");
-          checks.checkEq (model
-                              .data (model.index (0, 0, model.index (1, 0)),
-                                     Qt::DisplayRole)
-                              .toString (),
-                          QStringLiteral ("Repeat 3x"), "repeat row text");
+          checks.checkEq (
+              model.data (model.index (0, 0, secondInterval), Qt::DisplayRole)
+                  .toString (),
+              QStringLiteral ("Repeat 3x"), "repeat row text");
 
           // Interval 2 has no children.
-          checks.checkEq (model.rowCount (model.index (2, 0)), 0,
+          const auto thirdInterval{ model.index (2, 0, workoutIndex) };
+          checks.checkEq (model.rowCount (thirdInterval), 0,
                           "no children under interval 3");
         });
 
@@ -209,7 +214,8 @@ export void registerUiTests ()
           std::size_t row{ 0 };
           for (const auto &interval : intervals)
             {
-              const auto index{ model.index (static_cast<int> (row), 0) };
+              const auto index{ intervalIndex (model,
+                                               static_cast<int> (row)) };
               auto *item{ model.itemFromIndex (index) };
               checks.requireTrue (item != nullptr, "item exists");
               checks.checkTrue (
@@ -225,8 +231,8 @@ export void registerUiTests ()
             }
 
           // Sub-interval round-trip via the library locator.
-          auto *subItem
-              = model.itemFromIndex (model.index (0, 0, model.index (0, 0)));
+          auto *subItem = model.itemFromIndex (
+              model.index (0, 0, intervalIndex (model, 0)));
           checks.requireTrue (subItem != nullptr, "sub item exists");
           checks.checkEq (WorkoutModel::pathOf (subItem),
                           (std::vector<std::size_t>{ 0, 0 }),
@@ -245,7 +251,7 @@ export void registerUiTests ()
           // itemForInterval walks back to the same item.
           checks.checkTrue (
               model.itemForInterval (&*std::next (intervals.begin ()))
-                  == model.itemFromIndex (model.index (1, 0)),
+                  == model.itemFromIndex (intervalIndex (model, 1)),
               "itemForInterval finds the second top-level interval");
 
           // Null and invalid inputs.
@@ -274,9 +280,9 @@ export void registerUiTests ()
           auto workout{ makePowerWorkout () };
           WorkoutModel model{ &workout, Colors::zoneColors };
 
-          // The PowerZone interval is the third top-level row; the model
+          // The PowerZone interval is the third top-level interval; the model
           // derives the row colour from the intensity's power zone.
-          const auto index{ model.index (2, 0) };
+          const auto index{ intervalIndex (model, 2) };
           const auto decoration
               = model.data (index, Qt::DecorationRole).value<QColor> ();
           const auto expected{ Colors::zoneColors.at (
@@ -287,27 +293,28 @@ export void registerUiTests ()
                            static_cast<int> (PowerValues::powerZone)));
         });
 
-  registry.add (
-      "model.repeatRows",
-      [] (testing::FailureCollector &checks)
-        {
-          GlobalStateGuard globalStateGuard;
-          auto workout{ makePowerWorkout () };
-          WorkoutModel model{ &workout, Colors::zoneColors };
+  registry.add ("model.repeatRows",
+                [] (testing::FailureCollector &checks)
+                  {
+                    GlobalStateGuard globalStateGuard;
+                    auto workout{ makePowerWorkout () };
+                    WorkoutModel model{ &workout, Colors::zoneColors };
 
-          const auto repeatIndex{ model.index (0, 0, model.index (1, 0)) };
-          auto *repeatItem{ model.itemFromIndex (repeatIndex) };
-          checks.requireTrue (repeatItem != nullptr, "repeat item exists");
-          checks.checkEq (WorkoutModel::nodeType (repeatItem),
-                          NodeType::RepeatType, "repeat node type");
-          checks.checkEq (
-              model.data (repeatIndex, Qt::DisplayRole).toString (),
-              QStringLiteral ("Repeat 3x"), "repeat display text");
-          // The repeat row carries its parent interval's path.
-          checks.checkEq (WorkoutModel::pathOf (repeatItem),
-                          (std::vector<std::size_t>{ 1 }),
-                          "repeat row carries the parent path");
-        });
+                    const auto repeatIndex{ model.index (
+                        0, 0, intervalIndex (model, 1)) };
+                    auto *repeatItem{ model.itemFromIndex (repeatIndex) };
+                    checks.requireTrue (repeatItem != nullptr,
+                                        "repeat item exists");
+                    checks.checkEq (WorkoutModel::nodeType (repeatItem),
+                                    NodeType::RepeatType, "repeat node type");
+                    checks.checkEq (
+                        model.data (repeatIndex, Qt::DisplayRole).toString (),
+                        QStringLiteral ("Repeat 3x"), "repeat display text");
+                    // The repeat row carries its parent interval's path.
+                    checks.checkEq (WorkoutModel::pathOf (repeatItem),
+                                    (std::vector<std::size_t>{ 1 }),
+                                    "repeat row carries the parent path");
+                  });
 
   registry.add (
       "model.recursionGuard",
@@ -336,14 +343,52 @@ export void registerUiTests ()
                             "dataChanged reached connected slots");
           const std::vector<ExpectedTreeNode> expected{
             ExpectedTreeNode{
-                QString{ "Interval 1" },
-                { ExpectedTreeNode{ QString{ "Interval 1" }, {} } } },
-            ExpectedTreeNode{
-                QString{ "Interval 2" },
-                { ExpectedTreeNode{ QString{ "Repeat 3x" }, {} } } },
-            ExpectedTreeNode{ QString{ "Interval 3" }, {} },
+                QString{ "Test workout" },
+                {
+                    ExpectedTreeNode{
+                        QString{ "Interval 1" },
+                        { ExpectedTreeNode{ QString{ "Interval 1" }, {} } } },
+                    ExpectedTreeNode{
+                        QString{ "Interval 2" },
+                        { ExpectedTreeNode{ QString{ "Repeat 3x" }, {} } } },
+                    ExpectedTreeNode{ QString{ "Interval 3" }, {} },
+                } },
           };
           checkTree (model, QModelIndex{}, expected, checks);
+        });
+
+  registry.add (
+      "model.workoutRootNode",
+      [] (testing::FailureCollector &checks)
+        {
+          GlobalStateGuard globalStateGuard;
+          auto workout{ makePowerWorkout () };
+          WorkoutModel model{ &workout, Colors::zoneColors };
+
+          // The workout itself is the single top-level row; every
+          // top-level interval hangs below it.
+          checks.checkEq (model.rowCount (), 1, "one top-level row");
+          const auto rootIndex{ model.index (0, 0) };
+          auto *rootItem{ model.itemFromIndex (rootIndex) };
+          checks.requireTrue (rootItem != nullptr, "root item exists");
+          checks.checkEq (model.data (rootIndex, Qt::DisplayRole).toString (),
+                          QStringLiteral ("Test workout"),
+                          "root shows the workout name");
+          checks.checkEq (WorkoutModel::nodeType (rootItem),
+                          NodeType::WorkoutType, "root node type");
+          checks.checkTrue (WorkoutModel::pathOf (rootItem).empty (),
+                            "root has no interval path");
+          checks.checkEq (model.rowCount (rootIndex), 3,
+                          "three intervals below the workout");
+          checks.checkTrue (!rootItem->isEditable (),
+                            "root row is not editable");
+
+          // Reloading after a rename updates the root text.
+          workout.setName ("Renamed workout");
+          model.reload (&workout);
+          checks.checkEq (
+              model.data (model.index (0, 0), Qt::DisplayRole).toString (),
+              QStringLiteral ("Renamed workout"), "root follows the name");
         });
 
   registry.add (
@@ -537,7 +582,7 @@ export void registerUiTests ()
           // Top-level row 1: relLower-relUpper %FTP / intervalTwoSeconds.
           // The default units are percent FTP and minutes, so the panel
           // shows the low target as-is and 45 s as 0.75 min.
-          selectRow (*tree, model->index (1, 0));
+          selectRow (*tree, intervalIndex (*model, 1));
           checks.checkEq (MainWindowUITests::selectedPath (window),
                           (std::vector<std::size_t>{ 1 }),
                           "path from tree selection");
@@ -550,7 +595,7 @@ export void registerUiTests ()
 
           // Sub-interval row {0, 0}: subAbsLower-subAbsUpper /
           // intervalOneSubSeconds. 110 W is 55 %FTP and 30 s is 0.5 min.
-          selectRow (*tree, model->index (0, 0, model->index (0, 0)));
+          selectRow (*tree, model->index (0, 0, intervalIndex (*model, 0)));
           checks.checkEq (MainWindowUITests::selectedPath (window),
                           (std::vector<std::size_t>{ 0, 0 }),
                           "sub interval path");
@@ -562,7 +607,7 @@ export void registerUiTests ()
                           "sub duration populated");
 
           // Repeat row: every editing control disabled.
-          selectRow (*tree, model->index (0, 0, model->index (1, 0)));
+          selectRow (*tree, model->index (0, 0, intervalIndex (*model, 1)));
           checks.checkEq (MainWindowUITests::selectedNodeType (window),
                           NodeType::RepeatType, "repeat node type");
           checks.checkTrue (
@@ -575,6 +620,169 @@ export void registerUiTests ()
           checks.checkTrue (
               !MainWindowUITests::removeIntervalAction (window)->isEnabled (),
               "remove interval disabled on repeat row");
+        });
+
+  // Clicking the workout row itself opens the workout panel; interval
+  // editing stays disabled while the workout node is selected.
+  registry.add (
+      "mainwindow.workoutNodeSelection",
+      [] (testing::FailureCollector &checks)
+        {
+          GlobalStateGuard globalStateGuard;
+          MainWindowUI window;
+          checks.requireTrue (
+              MainWindowUITests::loadWorkout (window, makePowerWorkout ())
+                  .has_value (),
+              "workout loaded");
+          auto *tree{ MainWindowUITests::treeView (window) };
+          auto *model{ MainWindowUITests::treeModel (window) };
+          auto *stack{ MainWindowUITests::panelStack (window) };
+          checks.requireTrue (tree != nullptr && model != nullptr
+                                  && stack != nullptr,
+                              "tree, model and panel stack exist");
+
+          // Selecting the workout root opens the workout panel.
+          selectRow (*tree, model->index (0, 0));
+          checks.checkEq (stack->currentIndex (),
+                          MainWindowUITests::workoutPanelIndex (),
+                          "stack switched to the workout panel");
+          checks.checkTrue (MainWindowUITests::selectedPath (window).empty (),
+                            "workout node has no interval path");
+          checks.checkEq (MainWindowUITests::selectedNodeType (window),
+                          NodeType::WorkoutType, "node type is workout");
+          checks.checkTrue (
+              !MainWindowUITests::addSubIntervalButton (window)->isEnabled (),
+              "add sub disabled on workout node");
+          checks.checkTrue (
+              !MainWindowUITests::removeSubIntervalButton (window)
+                   ->isEnabled (),
+              "remove sub disabled on workout node");
+          checks.checkTrue (
+              !MainWindowUITests::removeIntervalAction (window)->isEnabled (),
+              "remove interval disabled on workout node");
+
+          // Selecting an interval switches to the interval panel again.
+          selectRow (*tree, intervalIndex (*model, 0));
+          checks.checkEq (stack->currentIndex (),
+                          MainWindowUITests::intervalPanelIndex (),
+                          "stack back on the interval panel");
+        });
+
+  // The statistics labels are fed from the workout: total duration from
+  // Workout::getTotalDuration, TSS and intensity factor from the library
+  // getters. One hour at exactly FTP is hand-computable: NP = FTP,
+  // IF = 1.00, TSS = IF² · 3600 / 3600 · 100 = 100.
+  registry.add (
+      "mainwindow.workoutStatistics",
+      [] (testing::FailureCollector &checks)
+        {
+          GlobalStateGuard globalStateGuard;
+          MainWindowUI window;
+          auto *tree{ MainWindowUITests::treeView (window) };
+          auto *model{ MainWindowUITests::treeModel (window) };
+          auto *durationLabel{ MainWindowUITests::statDurationLabel (window) };
+          auto *tssLabel{ MainWindowUITests::statTssLabel (window) };
+          auto *intensityFactorLabel
+              = MainWindowUITests::statIntensityFactorLabel (window);
+          checks.requireTrue (
+              tree != nullptr && model != nullptr && durationLabel != nullptr
+                  && tssLabel != nullptr && intensityFactorLabel != nullptr,
+              "tree and statistics labels exist");
+
+          // Empty workout: zero duration, no statistics.
+          selectRow (*tree, model->index (0, 0));
+          checks.checkEq (durationLabel->text (), QStringLiteral ("00:00:00"),
+                          "empty workout duration");
+          checks.checkEq (tssLabel->text (), QStringLiteral ("—"),
+                          "empty workout has no TSS");
+          checks.checkEq (intensityFactorLabel->text (), QStringLiteral ("—"),
+                          "empty workout has no intensity factor");
+
+          // One hour at exactly FTP.
+          checks.requireTrue (
+              MainWindowUITests::loadWorkout (window, makeStatisticsWorkout ())
+                  .has_value (),
+              "statistics workout loaded");
+          selectRow (*tree, model->index (0, 0));
+          checks.checkEq (durationLabel->text (), QStringLiteral ("01:00:00"),
+                          "one hour duration");
+          checks.checkEq (tssLabel->text (), QStringLiteral ("100"),
+                          "TSS is 100");
+          checks.checkEq (intensityFactorLabel->text (),
+                          QStringLiteral ("1.00"), "intensity factor is 1.00");
+
+          // Statistics refresh after an edit: the added 60 s interval at
+          // the default 100 %FTP (200 W at FTP 200) brings the total to
+          // 3660 s; the TSS becomes IF² · 3660 / 3600 · 100 = 102.
+          auto *addIntervalAction
+              = window.findChild<QAction *> ("addIntervalAction");
+          checks.requireTrue (addIntervalAction != nullptr,
+                              "add interval action found");
+          addIntervalAction->trigger ();
+          checks.checkEq (durationLabel->text (), QStringLiteral ("01:01:00"),
+                          "duration refreshed after edit");
+          checks.checkEq (tssLabel->text (), QStringLiteral ("102"),
+                          "TSS refreshed after edit");
+
+          // Heart-rate workout: the duration stays available, the power
+          // statistics do not.
+          checks.requireTrue (
+              MainWindowUITests::loadWorkout (window, makeHeartRateWorkout ())
+                  .has_value (),
+              "heart-rate workout loaded");
+          selectRow (*tree, model->index (0, 0));
+          checks.checkEq (durationLabel->text (), QStringLiteral ("00:01:00"),
+                          "heart-rate duration still shown");
+          checks.checkEq (tssLabel->text (), QStringLiteral ("—"),
+                          "heart-rate workout has no TSS");
+          checks.checkEq (intensityFactorLabel->text (), QStringLiteral ("—"),
+                          "heart-rate workout has no intensity factor");
+        });
+
+  // The name and notes fields mirror the workout: selecting the workout
+  // node populates them, edits write back, and the tree root row follows
+  // the name.
+  registry.add (
+      "mainwindow.workoutNameNotesEditing",
+      [] (testing::FailureCollector &checks)
+        {
+          GlobalStateGuard globalStateGuard;
+          MainWindowUI window;
+          auto *tree{ MainWindowUITests::treeView (window) };
+          auto *model{ MainWindowUITests::treeModel (window) };
+          auto *nameEdit{ MainWindowUITests::workoutNameEdit (window) };
+          auto *notesEdit{ MainWindowUITests::workoutNotesEdit (window) };
+          checks.requireTrue (tree != nullptr && model != nullptr
+                                  && nameEdit != nullptr
+                                  && notesEdit != nullptr,
+                              "tree and workout panel fields exist");
+
+          // Selecting the workout node populates the fields from the
+          // workout.
+          selectRow (*tree, model->index (0, 0));
+          checks.checkEq (nameEdit->text (), QStringLiteral ("My workout"),
+                          "name populated");
+          checks.checkEq (notesEdit->toPlainText (),
+                          QStringLiteral ("My workout notes."),
+                          "notes populated");
+
+          // Editing the name writes back to the workout and updates the
+          // tree root row.
+          nameEdit->setText ("Renamed workout");
+          checks.checkEq (QString::fromStdString (
+                              MainWindowUITests::workout (window)->getName ()),
+                          QStringLiteral ("Renamed workout"),
+                          "name written to workout");
+          checks.checkEq (
+              model->data (model->index (0, 0), Qt::DisplayRole).toString (),
+              QStringLiteral ("Renamed workout"), "tree root follows name");
+
+          // Editing the notes writes back to the workout.
+          notesEdit->setPlainText ("New notes.");
+          checks.checkEq (
+              QString::fromStdString (
+                  MainWindowUITests::workout (window)->getNotes ()),
+              QStringLiteral ("New notes."), "notes written to workout");
         });
 
   registry.add (
@@ -615,7 +823,7 @@ export void registerUiTests ()
                             "selection cleared after remove");
 
           // Sub-interval add on interval 0 (one sub-interval).
-          selectRow (*tree, model->index (0, 0));
+          selectRow (*tree, intervalIndex (*model, 0));
           checks.checkTrue (
               MainWindowUITests::addSubIntervalButton (window)->isEnabled (),
               "add sub enabled for interval");
@@ -634,11 +842,11 @@ export void registerUiTests ()
               = MainWindowUITests::workout (window)->getIntervals ();
           checks.checkEq ((*intervals.begin ()).getSubIntervals ().size (), 2,
                           "sub-interval added");
-          checks.checkEq (model->rowCount (model->index (0, 0)), 2,
+          checks.checkEq (model->rowCount (intervalIndex (*model, 0)), 2,
                           "tree rows grew");
 
           // Select the new sub-interval {0, 1} and remove it.
-          selectRow (*tree, model->index (1, 0, model->index (0, 0)));
+          selectRow (*tree, model->index (1, 0, intervalIndex (*model, 0)));
           checks.checkEq (MainWindowUITests::selectedPath (window),
                           (std::vector<std::size_t>{ 0, 1 }),
                           "sub row selected");
@@ -893,7 +1101,7 @@ export void registerUiTests ()
           auto workout{ makePowerWorkout () };
           WorkoutModel model{ &workout, Colors::zoneColors };
           const auto subPath{ std::vector<std::size_t>{ 0, 0 } };
-          const auto subIndex{ model.index (0, 0, model.index (0, 0)) };
+          const auto subIndex{ model.index (0, 0, intervalIndex (model, 0)) };
           const auto subInterval{ workout.intervalAt (subPath) };
           checks.requireTrue (subInterval.has_value (),
                               "nested interval resolves for reverse lookup");
@@ -953,7 +1161,7 @@ export void registerUiTests ()
               "workout loaded");
           auto *tree{ MainWindowUITests::treeView (window) };
           auto *model{ MainWindowUITests::treeModel (window) };
-          selectRow (*tree, model->index (0, 0));
+          selectRow (*tree, intervalIndex (*model, 0));
 
           auto *unitBox{ MainWindowUITests::intensityUnitBox (window) };
           const int wattsIndex{ intensityUnitIndex (
@@ -1271,7 +1479,7 @@ void registerWorkoutUnitTests ()
           auto *intensityBox{ MainWindowUITests::intensityUnitBox (window) };
           auto *workout{ MainWindowUITests::workout (window) };
 
-          selectRow (*tree, model->index (0, 0));
+          selectRow (*tree, intervalIndex (*model, 0));
           // Percent FTP is the default unit: 100 W at FTP 200 shows as 50.
           checks.checkEq (intensitySpin->value (), PowerValues::relLower,
                           "%FTP shown by default");
@@ -1364,7 +1572,7 @@ void registerWorkoutUnitTests ()
 
           // Interval 1 lasts 45 seconds; minutes is the default unit, so
           // it shows as 0.75 min while the model keeps seconds.
-          selectRow (*tree, model->index (1, 0));
+          selectRow (*tree, intervalIndex (*model, 1));
           checks.checkEq (durationSpin->value (), durationInMinutes,
                           "0.75 min shown by default");
           checks.checkTrue (durationSpin->suffix ().contains ("min"),
@@ -1504,7 +1712,7 @@ void registerWorkoutUnitTests ()
               MainWindowUITests::loadWorkout (window, makeHeartRateWorkout ())
                   .has_value (),
               "heart-rate workout loaded");
-          selectRow (*tree, model->index (0, 0));
+          selectRow (*tree, intervalIndex (*model, 0));
           checks.checkEq (intensitySpin->value (), HeartRateValues::absLower,
                           "bpm shown as-is");
 
