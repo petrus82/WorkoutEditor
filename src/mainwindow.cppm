@@ -585,7 +585,7 @@ public:
 private:
   void openFile ()
   {
-    auto defaultDir
+    const auto defaultDir
         = QStandardPaths::writableLocation (QStandardPaths::DocumentsLocation);
 
     QFileDialog dialog (this);
@@ -597,40 +597,111 @@ private:
 
     if (dialog.exec () == QDialog::Accepted)
       {
-
-        const auto &fileNameString = dialog.selectedFiles ().value (0);
-        std::filesystem::path file (fileNameString.toStdString ());
-
-        if (auto retVal{ Workouts::openFile (file) }; retVal)
+        const auto fileName{ dialog.selectedFiles ().value (0) };
+        if (!fileName.isEmpty ())
           {
-            auto openedWorkout = std::make_unique<Workouts::Workout> (
-                std::move (retVal.value ()));
-
-            // PowerZone intensities outside 1-7 are developer errors once
-            // loaded (the colour lookup terminates); reject the file here so
-            // the user is informed instead.
-            if (const auto zoneError{ validatePowerZones (*openedWorkout) };
-                !zoneError)
-              {
-                QMessageBox::critical (
-                    this, QObject::tr ("Error opening file"),
-                    QString::fromStdString (zoneError.error ()));
-                return;
-              }
-
-            m_workout = std::move (openedWorkout);
-            m_workoutTreeModel->reload (m_workout.get ());
-            m_workoutView->reload (m_workout.get ());
-            m_fileName = fileNameString;
-          }
-        else
-          {
-            QMessageBox::critical (
-                this, QObject::tr ("Error opening file"),
-                QString (QObject::tr ("Cannot open file. "))
-                    .arg (QString::fromStdString (retVal.error ())));
+            openFileSelected (std::optional<QString>{ fileName });
           }
       }
+  }
+
+  // Injectable counterpart of the dialog-driven open action. Tests and the
+  // production action share validation, adoption, and error handling.
+  void openFileSelected (const std::optional<QString> &selectedFile)
+  {
+    if (!selectedFile)
+      {
+        return;
+      }
+    const std::filesystem::path file{ selectedFile->toStdString () };
+    if (const auto result{ loadWorkout (file) }; !result)
+      {
+        QMessageBox::critical (
+            this, QObject::tr ("Error opening file"),
+            QString (QObject::tr ("Cannot open file. "))
+                .arg (QString::fromStdString (result.error ())));
+      }
+  }
+
+  Workouts::voidReturn loadWorkout (const std::filesystem::path &file)
+  {
+    auto opened{ Workouts::openFile (file) };
+    if (!opened)
+      {
+        return std::unexpected (opened.error ());
+      }
+    return adoptWorkout (
+        std::make_unique<Workouts::Workout> (std::move (opened.value ())),
+        QString::fromStdString (file.string ()));
+  }
+
+  Workouts::voidReturn
+  adoptWorkout (std::unique_ptr<Workouts::Workout> openedWorkout,
+                QString fileName)
+  {
+    if (openedWorkout == nullptr)
+      {
+        return std::unexpected ("Cannot load a null workout.");
+      }
+    if (const auto zoneError{ validatePowerZones (*openedWorkout) };
+        !zoneError)
+      {
+        return zoneError;
+      }
+
+    m_workoutView->clearSelection ();
+    clearIntervalSelection ();
+    m_workout = std::move (openedWorkout);
+    m_fileName = std::move (fileName);
+    synchronizeWorkoutControls ();
+    refreshModelAndView ();
+    return {};
+  }
+
+  void synchronizeWorkoutControls ()
+  {
+    m_intensityBasis = basisForWorkout (*m_workout);
+    {
+      QSignalBlocker blocker{ m_workoutTypeBox };
+      m_workoutTypeBox->setCurrentIndex (
+          static_cast<int> (std::to_underlying (m_intensityBasis)));
+    }
+    rebindCapacitySpinbox ();
+    populateIntensityUnitBox ();
+    {
+      QSignalBlocker blocker{ m_durationUnitBox };
+      m_durationUnitBox->setCurrentIndex (0);
+    }
+    m_previousIntensityUnit
+        = currentIntensityUnit ().value_or (m_previousIntensityUnit);
+    updateIntensitySuffixes ();
+  }
+
+  IntensityBasis basisForWorkout (const Workouts::Workout &workout) const
+  {
+    for (const auto &interval : workout.getIntervals ())
+      {
+        if (containsHeartRateIntensity (interval))
+          {
+            return IntensityBasis::HeartRate;
+          }
+      }
+    return m_intensityBasis;
+  }
+
+  static bool containsHeartRateIntensity (const Workouts::Interval &interval)
+  {
+    using Workouts::IntensityUnit;
+    const auto unit{ interval.getIntensity ().getType () };
+    if (unit == IntensityUnit::HeartRateBPM
+        || unit == IntensityUnit::PercentMaxHR
+        || unit == IntensityUnit::HeartRateZone)
+      {
+        return true;
+      }
+    return std::ranges::any_of (
+        interval.getSubIntervals (), [] (const Workouts::Interval &child)
+          { return containsHeartRateIntensity (child); });
   }
 
   void saveFile ()
@@ -653,7 +724,7 @@ private:
 
   void saveFileAs ()
   {
-    auto defaultDir
+    const auto defaultDir
         = QStandardPaths::writableLocation (QStandardPaths::DocumentsLocation);
 
     QFileDialog dialog (this, QObject::tr ("Save workout as"));
@@ -668,20 +739,31 @@ private:
 
     if (dialog.exec () == QDialog::Accepted)
       {
-        const auto &fileNameString = dialog.selectedFiles ().value (0);
-        std::filesystem::path file (fileNameString.toStdString ());
+        const auto fileName{ dialog.selectedFiles ().value (0) };
+        if (!fileName.isEmpty ())
+          {
+            saveFileAsSelected (std::optional<QString>{ fileName });
+          }
+      }
+  }
 
-        if (auto retVal{ m_workout->saveFile (file) }; retVal)
-          {
-            m_fileName = fileNameString;
-          }
-        else
-          {
-            QMessageBox::critical (
-                this, QObject::tr ("Error saving file"),
-                QString (QObject::tr ("Cannot save file. "))
-                    .arg (QString::fromStdString (retVal.error ())));
-          }
+  void saveFileAsSelected (const std::optional<QString> &selectedFile)
+  {
+    if (!selectedFile)
+      {
+        return;
+      }
+    const std::filesystem::path file{ selectedFile->toStdString () };
+    if (auto result{ m_workout->saveFile (file) }; result)
+      {
+        m_fileName = *selectedFile;
+      }
+    else
+      {
+        QMessageBox::critical (
+            this, QObject::tr ("Error saving file"),
+            QString (QObject::tr ("Cannot save file. "))
+                .arg (QString::fromStdString (result.error ())));
       }
   }
 
@@ -1438,14 +1520,12 @@ public:
   static Workouts::Workout *workout (MainWindowUI &window)
   { return window.m_workout.get (); }
 
-  // Replaces the loaded workout the way openFile does (minus the dialog):
-  // new workout, model/view reload, cleared selection.
-  static void loadWorkout (MainWindowUI &window, Workouts::Workout workout)
+  // In-memory fixtures use the same validated adoption path as file open.
+  static Workouts::voidReturn loadWorkout (MainWindowUI &window,
+                                           Workouts::Workout workout)
   {
-    window.m_workout
-        = std::make_unique<Workouts::Workout> (std::move (workout));
-    window.refreshModelAndView ();
-    window.clearIntervalSelection ();
+    return window.adoptWorkout (
+        std::make_unique<Workouts::Workout> (std::move (workout)), QString{});
   }
 
   static QTreeView *treeView (MainWindowUI &window)
@@ -1503,6 +1583,20 @@ public:
   { return window.m_selectedNodeType; }
 
   static int intervalPanelIndex () { return MainWindowUI::intervalPanelIndex; }
+
+  static void openFile (MainWindowUI &window,
+                        const std::optional<QString> &selectedFile)
+  { window.openFileSelected (selectedFile); }
+
+  static void saveFileAs (MainWindowUI &window,
+                          const std::optional<QString> &selectedFile)
+  { window.saveFileAsSelected (selectedFile); }
+
+  static QString fileName (const MainWindowUI &window)
+  { return window.m_fileName; }
+
+  static IntensityBasis intensityBasis (const MainWindowUI &window)
+  { return window.m_intensityBasis; }
 
   static Workouts::voidReturn
   validatePowerZones (MainWindowUI &window, const Workouts::Workout &workout)

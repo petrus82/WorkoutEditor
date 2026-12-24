@@ -236,8 +236,18 @@ public:
   QAction *saveAsAction () noexcept
   { return m_window.findChild<QAction *> ("saveAsAction"); }
 
-  void loadWorkout (Workouts::Workout workout)
-  { MainWindowUITests::loadWorkout (m_window, std::move (workout)); }
+  Workouts::voidReturn loadWorkout (Workouts::Workout workout)
+  { return MainWindowUITests::loadWorkout (m_window, std::move (workout)); }
+
+  void openFile (const std::optional<QString> &selectedFile)
+  { MainWindowUITests::openFile (m_window, selectedFile); }
+
+  void saveFileAs (const std::optional<QString> &selectedFile)
+  { MainWindowUITests::saveFileAs (m_window, selectedFile); }
+
+  QString fileName () const { return MainWindowUITests::fileName (m_window); }
+  IntensityBasis intensityBasis () const
+  { return MainWindowUITests::intensityBasis (m_window); }
 
   bool selectRow (const QModelIndex &index)
   {

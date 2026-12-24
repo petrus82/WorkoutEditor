@@ -43,7 +43,9 @@ export void registerFixtureTests ()
       [] (testing::FailureCollector &checks)
         {
           MainWindowFixture fixture;
-          fixture.loadWorkout (makePowerWorkout ());
+          checks.requireTrue (
+              fixture.loadWorkout (makePowerWorkout ()).has_value (),
+              "fixture workout is adopted");
           checks.requireTrue (fixture.selectInterval ({ 0, 0 }),
                               "nested interval path selects");
           checks.checkEq (fixture.selectedPath (),

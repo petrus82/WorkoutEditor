@@ -6,6 +6,7 @@ import testregistry;
 import runner_tests;
 import fixture_tests;
 import workout_type_tests;
+import file_workflow_tests;
 import mainwindow;
 import workoutmodel;
 import workoutview;
@@ -546,7 +547,10 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, powerWorkout ());
+          checks.requireTrue (
+              MainWindowUITests::loadWorkout (*window, powerWorkout ())
+                  .has_value (),
+              "workout loaded");
           const auto &intervals
               = MainWindowUITests::workout (*window)->getIntervals ();
 
@@ -587,7 +591,10 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, powerWorkout ());
+          checks.requireTrue (
+              MainWindowUITests::loadWorkout (*window, powerWorkout ())
+                  .has_value (),
+              "workout loaded");
           auto *tree{ MainWindowUITests::treeView (*window) };
           auto *model{ MainWindowUITests::treeModel (*window) };
 
@@ -641,7 +648,10 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, powerWorkout ());
+          checks.requireTrue (
+              MainWindowUITests::loadWorkout (*window, powerWorkout ())
+                  .has_value (),
+              "workout loaded");
           auto *tree{ MainWindowUITests::treeView (*window) };
           auto *model{ MainWindowUITests::treeModel (*window) };
           auto *removeIntervalAction
@@ -932,7 +942,10 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, powerWorkout ());
+          checks.requireTrue (
+              MainWindowUITests::loadWorkout (*window, powerWorkout ())
+                  .has_value (),
+              "workout loaded");
           auto *tree{ MainWindowUITests::treeView (*window) };
           auto *model{ MainWindowUITests::treeModel (*window) };
           selectRow (*tree, model->index (0, 0));
@@ -982,6 +995,7 @@ export void registerUiTests ()
 
   registerWorkoutUnitTests ();
   registerWorkoutTypeTests ();
+  registerFileWorkflowTests ();
 }
 
 void registerWorkoutUnitTests ()
@@ -1028,7 +1042,10 @@ void registerWorkoutUnitTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, powerWorkout ());
+          checks.requireTrue (
+              MainWindowUITests::loadWorkout (*window, powerWorkout ())
+                  .has_value (),
+              "workout loaded");
           auto *tree{ MainWindowUITests::treeView (*window) };
           auto *model{ MainWindowUITests::treeModel (*window) };
           auto *intensitySpin{ MainWindowUITests::intensityValue (*window) };
@@ -1108,7 +1125,10 @@ void registerWorkoutUnitTests ()
       [] (testing::FailureCollector &checks)
         {
           auto window{ std::make_unique<MainWindowUI> () };
-          MainWindowUITests::loadWorkout (*window, powerWorkout ());
+          checks.requireTrue (
+              MainWindowUITests::loadWorkout (*window, powerWorkout ())
+                  .has_value (),
+              "workout loaded");
           auto *tree{ MainWindowUITests::treeView (*window) };
           auto *model{ MainWindowUITests::treeModel (*window) };
           auto *durationSpin{ MainWindowUITests::durationValue (*window) };
@@ -1248,7 +1268,10 @@ void registerWorkoutUnitTests ()
                           "HR units offered once max heart rate is set");
 
           // One 135-162 bpm interval; bpm is shown as-is (getHeartRateBPM).
-          MainWindowUITests::loadWorkout (*window, heartRateWorkout ());
+          checks.requireTrue (
+              MainWindowUITests::loadWorkout (*window, heartRateWorkout ())
+                  .has_value (),
+              "heart-rate workout loaded");
           selectRow (*tree, model->index (0, 0));
           checks.checkEq (intensitySpin->value (), HeartRateValues::absLower,
                           "bpm shown as-is");

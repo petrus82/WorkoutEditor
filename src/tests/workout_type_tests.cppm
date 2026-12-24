@@ -17,7 +17,9 @@ export void registerWorkoutTypeTests ()
           // Declining preserves the workout and its selection.
           {
             MainWindowFixture fixture;
-            fixture.loadWorkout (makePowerWorkout ());
+            checks.requireTrue (
+                fixture.loadWorkout (makePowerWorkout ()).has_value (),
+                "fixture workout is adopted");
             checks.requireTrue (fixture.selectInterval ({ 0 }),
                                 "interval selected before decline");
             const auto result
@@ -40,7 +42,9 @@ export void registerWorkoutTypeTests ()
           // Accepting erases the intervals and clears the selection.
           {
             MainWindowFixture fixture;
-            fixture.loadWorkout (makePowerWorkout ());
+            checks.requireTrue (
+                fixture.loadWorkout (makePowerWorkout ()).has_value (),
+                "fixture workout is adopted");
             checks.requireTrue (fixture.selectInterval ({ 0 }),
                                 "interval selected before accept");
             const auto result
