@@ -264,6 +264,8 @@ public:
   QAction *removeIntervalAction () noexcept
   { return MainWindowUITests::removeIntervalAction (m_window); }
 
+  QAction *newAction () noexcept
+  { return m_window.findChild<QAction *> ("newAction"); }
   QAction *addIntervalAction () noexcept
   { return m_window.findChild<QAction *> ("addIntervalAction"); }
   QAction *openAction () noexcept
@@ -378,6 +380,14 @@ public:
   {
     return withModalDialogResponder (
         button, [this] { workoutTypeBox ()->setCurrentIndex (1); });
+  }
+
+  // Triggers the New action while a modal responder answers its
+  // confirmation dialog (if one appears).
+  ModalDialogResult startNewWorkout (QDialogButtonBox::StandardButton button)
+  {
+    return withModalDialogResponder (button,
+                                     [this] { newAction ()->trigger (); });
   }
 
 private:

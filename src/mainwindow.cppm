@@ -21,8 +21,8 @@ public:
       : m_menu (getQtObjectPtr<QMenuBar> (this)),
         m_toolBar (getQtObjectPtr<QToolBar> (this)),
         m_splitter (getQtObjectPtr<QSplitter> ()),
-        m_workout (std::make_unique<Workouts::Workout> ("My workout",
-                                                        "My workout notes."))
+        m_workout (std::make_unique<Workouts::Workout> (initialWorkoutName,
+                                                        initialWorkoutNotes))
   {
     // Relative intensity units need a usable capacity as soon as a new
     // workout is created.
@@ -63,6 +63,11 @@ public:
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentNew)), "&New",
         m_menu);
     newAction->setObjectName ("newAction");
+    m_newAction = newAction;
+    QObject::connect (newAction, &QAction::triggered, this,
+                      &MainWindowUI::newWorkoutAction);
+    // The button starts disabled: the initial workout carries no input.
+    updateNewActionState ();
     QAction *openAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentOpen)), "&Open...",
         m_menu);
@@ -682,6 +687,50 @@ private:
     refreshModelAndView ();
     return {};
   }
+
+  // Starts a fresh workout. Erasing all existing data is destructive, so
+  // the action always confirms first; adopting the initial empty workout
+  // clears the intervals, the file association and the selection, and
+  // re-syncs the controls to the default units.
+  void newWorkoutAction ()
+  {
+    // The button is disabled without input, but a programmatic trigger can
+    // still reach this slot; there is nothing to confirm or clear then.
+    if (!hasWorkoutInput ())
+      {
+        return;
+      }
+    if (!confirmNewWorkout ())
+      {
+        return;
+      }
+    // An empty workout always passes the adoption validation; handle the
+    // error defensively to honour the nodiscard contract.
+    if (!adoptWorkout (std::make_unique<Workouts::Workout> (
+                           initialWorkoutName, initialWorkoutNotes),
+                       QString{}))
+      {
+        return;
+      }
+  }
+
+  bool confirmNewWorkout ()
+  {
+    const auto answer = QMessageBox::question (
+        this, QObject::tr ("New workout"),
+        QObject::tr ("Do you really want to start a new Workout? "
+                     "This will erase all your current inputs!"),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+    return answer == QMessageBox::Yes;
+  }
+
+  // Input exists when the workout carries intervals or an open file; the
+  // New button is enabled exactly then, so a click always confirms.
+  bool hasWorkoutInput () const
+  { return !m_workout->getIntervals ().empty () || !m_fileName.isEmpty (); }
+
+  void updateNewActionState ()
+  { m_newAction->setEnabled (hasWorkoutInput ()); }
 
   void synchronizeWorkoutControls ()
   {
@@ -1565,6 +1614,9 @@ private:
   {
     m_workoutTreeModel->reload (m_workout.get ());
     m_workoutView->reload (m_workout.get ());
+    // Every data change funnels through here, so the New button's state
+    // stays in sync with the input existence.
+    updateNewActionState ();
   }
 
 private:
@@ -1673,6 +1725,7 @@ private:
   QListView *m_repeatList{ nullptr };
   QStandardItemModel *m_repeatListModel{ nullptr };
   QAction *m_removeIntervalAction{ nullptr };
+  QAction *m_newAction{ nullptr };
 
   // Current selection: the interval path (top-level index followed by
   // sub-interval indices) and the node kind of the selected row.
@@ -1693,6 +1746,9 @@ private:
 
   static constexpr int initialViewIndex{ 0 };
   static constexpr int intervalPanelIndex{ 2 };
+  // The app's initial workout state; New restores exactly this state.
+  static constexpr std::string_view initialWorkoutName{ "My workout" };
+  static constexpr std::string_view initialWorkoutNotes{ "My workout notes." };
   static constexpr std::uint16_t defaultIntensity{ 100 };
   static constexpr int defaultDurationSeconds{ 60 };
   static constexpr std::uint16_t defaultFtpWatts{ 200 };

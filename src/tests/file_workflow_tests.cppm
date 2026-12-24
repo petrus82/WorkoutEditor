@@ -198,4 +198,122 @@ export void registerFileWorkflowTests ()
           checks.checkEq (fixture.fileName (), expectedName,
                           "direct-save failure preserves the filename");
         });
+
+  registry.add (
+      "file.newActionState",
+      [] (testing::FailureCollector &checks)
+        {
+          MainWindowFixture fixture;
+          QAction *newAction = checks.requireNotNull (fixture.newAction (),
+                                                      "new action exists");
+          checks.checkTrue (!newAction->isEnabled (),
+                            "new disabled without input");
+          checks.requireTrue (
+              fixture.loadWorkout (makeFileWorkout ()).has_value (),
+              "workout loaded");
+          checks.checkTrue (newAction->isEnabled (), "new enabled with input");
+
+          // Removing the last interval disables the action again.
+          checks.requireTrue (fixture.selectInterval ({ 0 }),
+                              "interval selected for removal");
+          fixture.removeIntervalAction ()->trigger ();
+          checks.checkTrue (fixture.workout ()->getIntervals ().empty (),
+                            "interval removed");
+          checks.checkTrue (!newAction->isEnabled (),
+                            "new disabled when empty again");
+        });
+
+  registry.add (
+      "file.newDeclineKeepsWorkout",
+      [] (testing::FailureCollector &checks)
+        {
+          MainWindowFixture fixture;
+          checks.requireTrue (
+              fixture.loadWorkout (makeFileWorkout ()).has_value (),
+              "workout loaded before new");
+          checks.requireTrue (fixture.selectInterval ({ 0 }),
+                              "interval selected before decline");
+          const auto result{ fixture.startNewWorkout (QDialogButtonBox::No) };
+          checks.checkTrue (result.dialogSeen && result.clicked
+                                && !result.failed,
+                            "confirmation dialog is answered");
+          checks.checkEq (fixture.workout ()->getIntervals ().size (),
+                          std::size_t{ 1 }, "decline keeps the intervals");
+          checks.checkEq (fixture.selectedPath (),
+                          (std::vector<std::size_t>{ 0 }),
+                          "decline keeps the selection");
+          QAction *newAction = checks.requireNotNull (fixture.newAction (),
+                                                      "new action exists");
+          checks.checkTrue (newAction->isEnabled (), "new stays enabled");
+          QCoreApplication::processEvents ();
+          checks.checkTrue (QApplication::activeModalWidget () == nullptr,
+                            "decline leaves no modal dialog behind");
+        });
+
+  registry.add (
+      "file.newAcceptClearsWorkout",
+      [] (testing::FailureCollector &checks)
+        {
+          MainWindowFixture fixture;
+          checks.requireTrue (
+              fixture.loadWorkout (makeFileWorkout ()).has_value (),
+              "workout loaded before new");
+          checks.requireTrue (fixture.selectInterval ({ 0 }),
+                              "interval selected before accept");
+          // Non-default units make the reset observable.
+          checks.requireTrue (fixture.selectDurationUnit (false),
+                              "seconds mode selected");
+          checks.requireTrue (
+              fixture.selectIntensityUnit (Workouts::IntensityUnit::Watts),
+              "watts unit selected");
+          const auto result{ fixture.startNewWorkout (QDialogButtonBox::Yes) };
+          checks.checkTrue (result.dialogSeen && result.clicked
+                                && !result.failed,
+                            "confirmation dialog is answered");
+          checks.checkTrue (fixture.workout ()->getIntervals ().empty (),
+                            "accept clears the intervals");
+          checks.checkEq (fixture.workout ()->getName (),
+                          std::string{ "My workout" },
+                          "name resets to the initial workout");
+          checks.checkTrue (fixture.selectedPath ().empty (),
+                            "accept clears the selection");
+          checks.checkTrue (fixture.fileName ().isEmpty (),
+                            "accept clears the filename");
+          checks.checkEq (fixture.durationUnitBox ()->currentIndex (), 1,
+                          "duration unit resets to minutes");
+          checks.checkEq (
+              fixture.intensityUnitBox ()->currentIndex (),
+              intensityUnitIndex (*fixture.intensityUnitBox (),
+                                  Workouts::IntensityUnit::PercentFTP),
+              "intensity unit resets to percent FTP");
+          auto *stack{ fixture.panelStack () };
+          checks.checkTrue (stack->currentWidget () == stack->widget (0),
+                            "panel stack back on the initial view");
+          QAction *newAction = checks.requireNotNull (fixture.newAction (),
+                                                      "new action exists");
+          checks.checkTrue (!newAction->isEnabled (),
+                            "new disabled once empty");
+          QCoreApplication::processEvents ();
+          checks.checkTrue (QApplication::activeModalWidget () == nullptr,
+                            "accept leaves no modal dialog behind");
+        });
+
+  registry.add (
+      "file.newOnEmptyWorkoutIsNoOp",
+      [] (testing::FailureCollector &checks)
+        {
+          MainWindowFixture fixture;
+          const auto result{ fixture.startNewWorkout (QDialogButtonBox::Yes) };
+          checks.checkTrue (!result.dialogSeen && !result.clicked
+                                && !result.failed,
+                            "empty workout needs no confirmation");
+          checks.checkTrue (fixture.workout ()->getIntervals ().empty (),
+                            "empty workout stays empty");
+          QAction *newAction = checks.requireNotNull (fixture.newAction (),
+                                                      "new action exists");
+          checks.checkTrue (!newAction->isEnabled (), "new stays disabled");
+          QCoreApplication::processEvents ();
+          checks.checkTrue (QApplication::activeModalWidget () == nullptr,
+                            "no-op leaves no modal dialog or timer behind");
+        });
 }

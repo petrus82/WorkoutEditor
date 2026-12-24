@@ -13,7 +13,8 @@
 - [x] Connect `m_treeView->selectionChanged` / clicked to a similar handler.
 - [ ] Connect `m_workoutTreeModel::typeChanged` / `onDataChanged` to the right panel. (`typeChanged` is now private after the clang-tidy cleanup — expose an accessor or use Qt's `dataChanged` when wiring.)
 - [ ] If receiver-lifetime safety is required, replace custom `Signal` raw receiver pointers with RAII connection tokens or QObject-aware disconnection. The current precondition is documented in `signal.cppm`; `signal.emission` covers delivery only, not destruction safety.
-- [ ] Connect `action: new` → new workout (or a placeholder) and `action: quit` → close/quit.
+- [x] Connect `action: new` → new workout. — Confirms before erasing all existing data, then adopts the initial empty workout: clears intervals, filename and selection, and re-syncs the controls to the default units. The button is enabled only while input exists (intervals or an open file), so a click always confirms; a programmatic trigger on an empty workout is a no-op. Covered by `file.newActionState` / `file.newDeclineKeepsWorkout` / `file.newAcceptClearsWorkout` / `file.newOnEmptyWorkoutIsNoOp`.
+- [ ] Connect `action: quit` → close/quit.
 - [x] Wire the FTP `QSpinBox` `valueChanged` to `m_workout->setFtp(...)` and repaint/update.
 - [ ] Populate statistics labels (duration, TSS, intensity factor, average power, maximum power) — currently static/empty.
 - [ ] Wire name `QLineEdit` and notes `QPlainTextEdit` to `m_workout` (set name/notes) and update the model.
