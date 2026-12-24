@@ -3,6 +3,7 @@ export module ui_tests;
 import std;
 import Qt;
 import testregistry;
+import runner_tests;
 import mainwindow;
 import workoutmodel;
 import workoutview;
@@ -76,9 +77,6 @@ const constexpr int subAddDuration{ 25 };
 
 // Signal test: the two emissions sum to this.
 const constexpr int emissionSum{ 5 };
-
-// Runner self-test.
-const constexpr int variantSample{ 42 };
 
 // Floating-point comparison tolerance for geometry assertions.
 const constexpr double comparisonTolerance{ 1e-9 };
@@ -255,18 +253,7 @@ export void registerUiTests ()
 {
   auto &registry = testing::Registry::instance ();
 
-  registry.add (
-      "runner.selfTest",
-      [] (testing::FailureCollector &checks)
-        {
-          checks.checkEq (2 + 2, 4, "arithmetic works");
-          checks.checkTrue (QApplication::instance () != nullptr,
-                            "QApplication must exist under the runner");
-          checks.checkEq (QString{ "Qt" }, QString{ "Qt" },
-                          "QString comparison");
-          checks.checkEq (testing::describe (QVariant{ variantSample }),
-                          std::string ("42"), "QVariant description");
-        });
+  registerRunnerTests ();
 
   // Regression guard: the WorkoutModel constructor must forward its parent
   // to the QStandardItemModel base. Dropping the parent leaves the model
