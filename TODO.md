@@ -44,3 +44,6 @@
 
 ## Misc / unused
 - [ ] Remove/repurpose unused members (`m_scene`, `title`, `m_menu`, `initialView()` welcome text) or wire them.
+
+## WorkoutLib follow-up coverage
+- [ ] Add the direct `Workout::saveFile()` / `Workouts::openFile()` round-trip coverage to `../WorkoutLib`; it was removed from WorkoutEditor's `UiTests` because serialization fidelity belongs to the library suite. Editor tests will continue to cover file-dialog integration and editor-owned validation.

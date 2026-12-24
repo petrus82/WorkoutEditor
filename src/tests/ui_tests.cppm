@@ -755,158 +755,24 @@ export void registerUiTests ()
                             "selection cleared after sub remove");
         });
 
-  // ---- Test 14: signal receiver lifetime ----
-  registry.add (
-      "signal.receiverLifetime",
-      [] (testing::FailureCollector &checks)
-        {
-          // Custom Signal: the receiver outlives the emissions and
-          // both die cleanly (no lingering references).
-          struct Counter
-          {
-            int calls{ 0 };
-            void handle (int value) { calls += value; }
-          };
-          {
-            Signal<int> signal;
-            Counter counter;
-            signal.connect (&counter, &Counter::handle);
-            signal.emitSignal (2);
-            signal.emitSignal (3);
-            checks.checkEq (counter.calls, emissionSum,
-                            "both emissions delivered");
-          }
-
-          // Qt signals: a receiver deleted before emission is
-          // auto-disconnected, so emitting cannot touch freed memory
-          // (ASan would catch a use-after-free here).
-          QStandardItemModel model;
-          // The model owns appended items.
-          // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-          model.appendRow (new QStandardItem ("row"));
-          int survivingCalls{ 0 };
-          // Raw receiver by design: deleted below to verify Qt
-          // auto-disconnect.
-          auto *deletedReceiver{ getQtObjectPtr<QObject> () };
-          QObject::connect (&model, &QStandardItemModel::dataChanged,
-                            deletedReceiver,
-                            [] (const QModelIndex &, const QModelIndex) {});
-          QObject::connect (
-              &model, &QStandardItemModel::dataChanged, &model,
-              [&survivingCalls] (const QModelIndex &, const QModelIndex)
-                { ++survivingCalls; });
-          // Deliberate delete: the test checks Qt drops the connection.
-          // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-          delete deletedReceiver;
-          model.setData (model.index (0, 0), QVariant{ "changed" },
-                         Qt::DisplayRole);
-          checks.checkEq (survivingCalls, 1, "surviving receiver called once");
-        });
-
-  // ---- Test 15a: open/save round-trip ----
-  registry.add (
-      "file.openSaveRoundTrip",
-      [] (testing::FailureCollector &checks)
-        {
-          auto original{ powerWorkout () };
-          const auto tempDir = std::filesystem::temp_directory_path ()
-                               / "workouteditor_ui_tests";
-          std::filesystem::create_directories (tempDir);
-          const auto filePath{ tempDir / "roundtrip.plan" };
-
-          if (const auto saved{ original.saveFile (filePath) }; !saved)
-            {
-              checks.fail (std::format ("save failed: {}", saved.error ()));
-              std::filesystem::remove (filePath);
-              std::filesystem::remove (tempDir);
-              return;
-            }
-
-          const auto reopened{ Workouts::openFile (filePath) };
-          if (!reopened)
-            {
-              checks.fail (
-                  std::format ("reopen failed: {}", reopened.error ()));
-              std::filesystem::remove (filePath);
-              std::filesystem::remove (tempDir);
-              return;
-            }
-
-          const auto &originalIntervals{ original.getIntervals () };
-          const auto &reopenedIntervals{ reopened->getIntervals () };
-          checks.checkEq (reopenedIntervals.size (), originalIntervals.size (),
-                          "interval count preserved");
-          const auto comparedCount = std::min (reopenedIntervals.size (),
-                                               originalIntervals.size ());
-          for (std::size_t index{ 0 }; index < comparedCount; ++index)
-            {
-              const auto reopenedIt
-                  = std::next (reopenedIntervals.begin (),
-                               static_cast<std::ptrdiff_t> (index));
-              const auto originalIt
-                  = std::next (originalIntervals.begin (),
-                               static_cast<std::ptrdiff_t> (index));
-              checks.checkEq (
-                  reopenedIt->getDuration ().count (),
-                  originalIt->getDuration ().count (),
-                  std::format ("duration preserved for interval {}", index));
-              // Intensity fidelity goes through getWatts: the plan format
-              // writes power-zone intervals as absolute watts (PWR_LO/HI)
-              // while Watts and PercentFTP intervals round-trip natively,
-              // so the absolute intensity is the invariant all three share.
-              const auto originalWatts = originalIt->getIntensity ().getWatts (
-                  Workouts::Level::Low);
-              const auto reopenedWatts = reopenedIt->getIntensity ().getWatts (
-                  Workouts::Level::Low);
-              checks.checkTrue (
-                  originalWatts.has_value () && reopenedWatts.has_value ()
-                      && originalWatts.value () == reopenedWatts.value (),
-                  std::format ("absolute intensity preserved "
-                               "for interval {}",
-                               index));
-              // Unit types survive the round trip natively, except power
-              // zones, which the format normalises to watts on write.
-              if (originalIt->getIntensity ().getType ()
-                  != Workouts::IntensityUnit::PowerZone)
-                {
-                  checks.checkEq (reopenedIt->getIntensity ().getType (),
-                                  originalIt->getIntensity ().getType (),
-                                  std::format ("unit preserved for interval "
-                                               "{}",
-                                               index));
-                }
-              checks.checkEq (reopenedIt->getSubIntervals ().size (),
-                              originalIt->getSubIntervals ().size (),
-                              std::format ("sub-interval count preserved for "
-                                           "interval {}",
-                                           index));
-            }
-
-          // The model tree built from the reopened workout matches
-          // the original's top-level structure. Sub-row counts are
-          // not compared: the plan format writes REPEAT=0 for
-          // intervals without repeats and the reader turns that into
-          // a times=0 repeat row (workoutlib format quirk).
-          WorkoutModel originalModel{ &original, Colors::zoneColors };
-          WorkoutModel reopenedModel{ &reopened.value (), Colors::zoneColors };
-          checks.checkEq (reopenedModel.rowCount (), originalModel.rowCount (),
-                          "tree row count matches");
-          checks.checkEq (
-              reopenedModel.data (reopenedModel.index (0, 0), Qt::DisplayRole)
-                  .toString (),
-              originalModel.data (originalModel.index (0, 0), Qt::DisplayRole)
-                  .toString (),
-              "first row text matches");
-          checks.checkEq (
-              reopenedModel.data (reopenedModel.index (1, 0), Qt::DisplayRole)
-                  .toString (),
-              originalModel.data (originalModel.index (1, 0), Qt::DisplayRole)
-                  .toString (),
-              "second row text matches");
-
-          std::filesystem::remove (filePath);
-          std::filesystem::remove (tempDir);
-        });
+  // Custom Signal emission only; Qt's own connection lifetime is not an
+  // editor behavior test.
+  registry.add ("signal.emission",
+                [] (testing::FailureCollector &checks)
+                  {
+                    struct Counter
+                    {
+                      int calls{ 0 };
+                      void handle (int value) { calls += value; }
+                    };
+                    Signal<int> signal;
+                    Counter counter;
+                    signal.connect (&counter, &Counter::handle);
+                    signal.emitSignal (2);
+                    signal.emitSignal (3);
+                    checks.checkEq (counter.calls, emissionSum,
+                                    "both emissions delivered");
+                  });
 
   // ---- Test 15b: invalid power-zone rejection ----
   registry.add (
