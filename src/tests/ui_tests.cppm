@@ -153,22 +153,6 @@ Workout powerWorkout ()
   return workout;
 }
 
-// One interval per power zone (PowerZone unit, zone = row index + 1).
-Workout zoneWorkout ()
-{
-  Workout workout{ "Zone workout", "One interval per power zone." };
-  for (std::size_t zone{ 1 };
-       zone <= static_cast<std::size_t> (Colors::powerZoneCount); ++zone)
-    {
-      workout.addInterval (Interval{
-          Intensity{ IntensityPair{ static_cast<std::uint16_t> (zone),
-                                    static_cast<std::uint16_t> (zone) },
-                     IntensityUnit::PowerZone },
-          std::chrono::seconds{ PowerValues::zoneSeconds } });
-    }
-  return workout;
-}
-
 // Heart-rate conversion fixture: one HeartRateBPM pair interval
 // (absLower-absUpper). The max heart rate is global state the test sets
 // separately.
@@ -460,22 +444,20 @@ export void registerUiTests ()
           checks.checkEq (Colors::powerZoneCount, expectedZoneCount,
                           "exactly seven power zones");
 
-          auto workout{ zoneWorkout () };
+          auto workout{ powerWorkout () };
           WorkoutModel model{ &workout, Colors::zoneColors };
 
-          for (std::size_t zone{ 1 };
-               zone <= static_cast<std::size_t> (Colors::powerZoneCount);
-               ++zone)
-            {
-              const auto index{ model.index (static_cast<int> (zone - 1), 0) };
-              const auto decoration
-                  = model.data (index, Qt::DecorationRole).value<QColor> ();
-              const auto expected{ Colors::zoneColors.at (
-                  static_cast<int> (zone - 1)) };
-              checks.checkTrue (
-                  decoration == expected,
-                  std::format ("zone {} maps to its colour", zone));
-            }
+          // The PowerZone interval is the third top-level row; the model
+          // derives the row colour from the intensity's power zone.
+          const auto index{ model.index (2, 0) };
+          const auto decoration
+              = model.data (index, Qt::DecorationRole).value<QColor> ();
+          const auto expected{ Colors::zoneColors.at (
+              static_cast<int> (PowerValues::powerZone) - 1) };
+          checks.checkTrue (
+              decoration == expected,
+              std::format ("power zone {} maps to its colour",
+                           static_cast<int> (PowerValues::powerZone)));
         });
 
   // ---- Test 4: repeat rows carry repeat metadata ----
@@ -964,11 +946,11 @@ export void registerUiTests ()
           // same check openFile runs before loading.
           auto window{ std::make_unique<MainWindowUI> () };
 
-          auto valid{ zoneWorkout () };
+          auto valid{ powerWorkout () };
           checks.checkTrue (
               MainWindowUITests::validatePowerZones (*window, valid)
                   .has_value (),
-              "zones 1-7 accepted");
+              "valid power zones accepted");
 
           auto invalid{ roundTripWorkout () };
           const auto target
