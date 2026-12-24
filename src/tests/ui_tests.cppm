@@ -27,6 +27,10 @@ const constexpr int testViewWidth{ 800 };
 const constexpr int testViewHeight{ 600 };
 const constexpr double plotMaxPower{ 300.0 };
 const constexpr double plotMaxDuration{ 60.0 };
+const constexpr int expectedDefaultFtpWatts{ 200 };
+const constexpr int retypedPercentFtp{ 65 };
+const constexpr int retypedPercentFtpWatts{ 130 };
+const constexpr double sampleFraction{ 0.5 };
 const constexpr double belowClampFloor{ 5.0 };
 const constexpr double clampFloor{ 10.0 };
 const constexpr double roundingInput{ 24.0 };
@@ -1058,6 +1062,150 @@ export void registerUiTests ()
   registerFileWorkflowTests ();
 }
 
+namespace
+{
+void checkIntensitySpinboxClearAndRetype (testing::FailureCollector &checks)
+{
+  MainWindowFixture fixture;
+  checks.checkEq (fixture.workout ()->getFtp (), expectedDefaultFtpWatts,
+                  "new workout defaults to 200 W FTP");
+  checks.checkEq (fixture.capacitySpinBox ()->value (),
+                  expectedDefaultFtpWatts, "FTP spinbox shows the default");
+  fixture.addIntervalAction ()->trigger ();
+  if (!fixture.selectIntensityUnit (Workouts::IntensityUnit::PercentFTP))
+    {
+      checks.fail ("percent-FTP unit selected");
+      return;
+    }
+  if (!fixture.selectDurationUnit (true))
+    {
+      checks.fail ("minutes selected");
+      return;
+    }
+
+  auto *intensitySpin = fixture.intensityValue ();
+  if (intensitySpin == nullptr)
+    {
+      checks.fail ("intensity spinbox exists");
+      return;
+    }
+  auto *editor = intensitySpin->findChild<QLineEdit *> ();
+  if (editor == nullptr)
+    {
+      checks.fail ("intensity spinbox line edit exists");
+      return;
+    }
+  const auto sendKey
+      = [] (QSpinBox *spinBox, int key, const QString &text = QString{})
+    {
+      QKeyEvent event (QEvent::KeyPress, key, Qt::NoModifier, text);
+      QApplication::sendEvent (spinBox, &event);
+    };
+
+  editor->selectAll ();
+  sendKey (intensitySpin, Qt::Key_Backspace);
+  sendKey (intensitySpin, Qt::Key_6, QStringLiteral ("6"));
+  sendKey (intensitySpin, Qt::Key_5, QStringLiteral ("5"));
+
+  checks.checkEq (intensitySpin->value (), retypedPercentFtp,
+                  "retyped intensity is shown");
+  const std::vector<std::size_t> intervalPath (1, 0);
+  const auto *interval = fixture.interval (intervalPath);
+  if (interval == nullptr)
+    {
+      checks.fail ("interval exists");
+      return;
+    }
+  const auto &intensity = interval->getIntensity ();
+  if (intensity.getType () != Workouts::IntensityUnit::PercentFTP)
+    {
+      checks.fail ("interval uses percent-FTP");
+      return;
+    }
+  checks.checkEq (intensity.getTarget (Workouts::Level::Low),
+                  retypedPercentFtp, "retyped intensity is stored");
+  const auto watts = intensity.getWatts ();
+  if (!watts)
+    {
+      checks.fail ("stored intensity converts to watts");
+      return;
+    }
+  const auto wattage = watts.value ();
+  checks.checkEq (wattage, retypedPercentFtpWatts,
+                  "65 %FTP at 200 W FTP is 130 W");
+
+  auto *view = fixture.workoutView ();
+  if (view == nullptr)
+    {
+      checks.fail ("workout view exists");
+      return;
+    }
+  view->resize (testViewWidth, testViewHeight);
+  view->setMaxPower (plotMaxPower);
+  view->setMaxDuration (plotMaxDuration);
+  QImage image (view->size (), QImage::Format_ARGB32);
+  image.fill (Qt::white);
+  view->render (&image);
+  const auto sampleX = view->getX (sampleFraction);
+  const auto sampleY
+      = view->getY (wattage)
+        + ((view->getY (0.0) - view->getY (wattage)) * sampleFraction);
+  checks.checkTrue (
+      image.pixelColor (QPoint (qRound (sampleX), qRound (sampleY)))
+          != QColor (Qt::white),
+      "rendered interval is visible");
+}
+
+void checkNonPositiveIntensityEditIgnored (testing::FailureCollector &checks)
+{
+  MainWindowFixture fixture;
+  fixture.addIntervalAction ()->trigger ();
+  if (!fixture.selectIntensityUnit (Workouts::IntensityUnit::PercentFTP))
+    {
+      checks.fail ("percent-FTP unit selected");
+      return;
+    }
+  auto *intensitySpin = fixture.intensityValue ();
+  if (intensitySpin == nullptr)
+    {
+      checks.fail ("intensity spinbox exists");
+      return;
+    }
+  const std::vector<std::size_t> intervalPath (1, 0);
+  const auto *interval = fixture.interval (intervalPath);
+  if (interval == nullptr)
+    {
+      checks.fail ("interval exists");
+      return;
+    }
+  if (interval->getIntensity ().getType ()
+      != Workouts::IntensityUnit::PercentFTP)
+    {
+      checks.fail ("interval uses percent-FTP");
+      return;
+    }
+  const auto initialLow
+      = interval->getIntensity ().getTarget (Workouts::Level::Low);
+  const auto initialHigh
+      = interval->getIntensity ().getTarget (Workouts::Level::High);
+
+  // An empty spinbox edit can deliver a non-positive value on Qt versions
+  // with different keyboard-tracking behavior. It must not be written to the
+  // model or trigger a repopulation.
+  intensitySpin->valueChanged (0);
+  checks.checkEq (intensitySpin->value (), initialLow,
+                  "zero signal leaves the spinbox unchanged");
+  checks.checkEq (interval->getIntensity ().getTarget (Workouts::Level::Low),
+                  initialLow, "zero signal preserves the low target");
+  checks.checkEq (interval->getIntensity ().getTarget (Workouts::Level::High),
+                  initialHigh, "zero signal preserves the high target");
+
+  intensitySpin->setValue (retypedPercentFtp);
+  checks.checkEq (interval->getIntensity ().getTarget (Workouts::Level::Low),
+                  retypedPercentFtp, "subsequent valid edit is still stored");
+}
+} // namespace
+
 void registerWorkoutUnitTests ()
 {
   auto &registry = testing::Registry::instance ();
@@ -1178,6 +1326,12 @@ void registerWorkoutUnitTests ()
           checks.checkEq (subIntensitySpin->value (), PowerValues::relLower,
                           "sub-interval input converts to %FTP");
         });
+
+  registry.add ("mainwindow.intensitySpinboxClearAndRetype",
+                checkIntensitySpinboxClearAndRetype);
+
+  registry.add ("mainwindow.nonPositiveIntensityEditIgnored",
+                checkNonPositiveIntensityEditIgnored);
 
   registry.add (
       "mainwindow.durationUnitConversion",

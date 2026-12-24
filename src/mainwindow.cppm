@@ -24,6 +24,9 @@ public:
         m_workout (std::make_unique<Workouts::Workout> ("My workout",
                                                         "My workout notes."))
   {
+    // Relative intensity units need a usable capacity as soon as a new
+    // workout is created.
+    m_workout->setFtp (defaultFtpWatts);
     addMenues ();
     setWindowState (Qt::WindowMaximized);
     QWidget *center = getQtObjectPtr<QWidget> ();
@@ -1191,7 +1194,10 @@ private:
 
   void onIntensityChanged (int value)
   {
-    if (m_populatingFields || m_selectedPath.empty ()
+    // Clearing a spinbox can transiently report zero on some Qt versions.
+    // Zero is outside the editor's range and would draw a zero-height
+    // interval.
+    if (m_populatingFields || value <= 0 || m_selectedPath.empty ()
         || m_selectedNodeType != NodeType::IntervalType)
       {
         return;
@@ -1495,6 +1501,7 @@ private:
   static constexpr int intervalPanelIndex{ 2 };
   static constexpr std::uint16_t defaultIntensity{ 100 };
   static constexpr int defaultDurationSeconds{ 60 };
+  static constexpr std::uint16_t defaultFtpWatts{ 200 };
   static constexpr int ftpMinWatts{ 1 };
   static constexpr int ftpMaxWatts{ 700 };
   static constexpr int heartRateMinBpm{ 30 };
