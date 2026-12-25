@@ -49,6 +49,11 @@ constexpr int wheelNotch{ 120 };
 // One default duration step, used to probe the time-axis tick labels.
 constexpr double tenMinutes{ 10.0 };
 
+// Spacing shared by the range controls: between buttons in a row, between
+// a caption and its buttons, and between the reset button and the widget
+// edges.
+constexpr int axisRangeSpacing{ 6 };
+
 // Wheel probe positions: inside the left edge band (half of the 50 px left
 // margin), inside the bottom edge band (25 px below the bottom frame line),
 // the plot interior and the top area — the latter two never adjust the
@@ -142,11 +147,13 @@ export void registerAxisTests ()
                       && button->y () + button->height () <= testViewHeight,
                   "axis-range buttons stay inside the widget");
               // The buttons blend into the plot: they carry the view's
-              // background colour.
+              // background colour with black text on top.
               checks.checkEq (
                   button->palette ().color (QPalette::Button),
                   QColor (Qt::white),
                   "the button background matches the view background");
+              checks.checkEq (button->palette ().color (QPalette::ButtonText),
+                              QColor (Qt::black), "the button text is black");
             }
 
           // Compact labels: just the adjustment sign (reset keeps its word).
@@ -169,14 +176,21 @@ export void registerAxisTests ()
           };
 
           // Power buttons: side by side, centred above the power caption
-          // and sitting directly on top of it.
+          // with one spacing of gap to it.
           checks.checkEq (decreasePower->y (), increasePower->y (),
                           "the power button row is horizontal");
           checks.checkTrue (increasePower->x () > decreasePower->x (),
                             "power shrink sits left of power grow");
-          checks.checkEq (decreasePower->y () + decreasePower->height (),
-                          static_cast<int> (powerCaption.top ()),
-                          "the power buttons sit above the power caption");
+          checks.checkEq (
+              increasePower->x ()
+                  - (decreasePower->x () + decreasePower->width ()),
+              axisRangeSpacing,
+              "the power buttons are spaced one axis-range spacing apart");
+          checks.checkEq (
+              static_cast<int> (powerCaption.top ())
+                  - (decreasePower->y () + decreasePower->height ()),
+              axisRangeSpacing,
+              "the power buttons sit one spacing above the power caption");
           const int powerRowWidth{
             increasePower->x () + increasePower->width ()
                 - decreasePower->x (),
@@ -203,11 +217,25 @@ export void registerAxisTests ()
                           "the time button row is horizontal");
           checks.checkTrue (increaseTime->x () > decreaseTime->x (),
                             "time shrink sits left of time grow");
-          checks.checkTrue (decreaseTime->x () > timeCaption.right (),
-                            "the time buttons sit right of the time caption");
+          checks.checkEq (
+              increaseTime->x ()
+                  - (decreaseTime->x () + decreaseTime->width ()),
+              axisRangeSpacing,
+              "the time buttons are spaced one axis-range spacing apart");
+          checks.checkEq (
+              decreaseTime->x () - static_cast<int> (timeCaption.right ()),
+              axisRangeSpacing,
+              "the time buttons sit one spacing right of the time caption");
           checks.checkEq (
               increaseTime->x () + increaseTime->width (), plotRightEdge,
               "the time button row is flush with the plot's right edge");
+
+          // Reset: inset from the bottom-left corner by the shared spacing.
+          checks.checkEq (resetRanges->x (), axisRangeSpacing,
+                          "the reset button is inset from the left edge");
+          checks.checkEq (resetRanges->y () + resetRanges->height (),
+                          testViewHeight - axisRangeSpacing,
+                          "the reset button is inset from the bottom edge");
 
           // Power axis: one click per 50 W step; + grows, - shrinks.
           increasePower->click ();

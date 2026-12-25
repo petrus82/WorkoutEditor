@@ -121,7 +121,7 @@ public:
   {
     const QRectF rect = plotArea ();
     const double rightEdge
-        = rect.right () - timeAxisButtonRowWidth () - captionButtonGap;
+        = rect.right () - timeAxisButtonRowWidth () - axisRangeSpacing;
     return QRectF (qMax (0.0, rightEdge - minutesLabelWidth),
                    rect.bottom () + minutesLabelBelowOffset, minutesLabelWidth,
                    m_margin - minutesLabelMarginGap);
@@ -605,7 +605,7 @@ private:
         auto *button{ getQtObjectPtr<QToolButton> (this) };
         button->setObjectName (objectName);
         button->setText (text);
-        matchViewBackground (*button);
+        styleAxisRangeButton (*button);
         QObject::connect (button, &QToolButton::clicked, this, slot);
         return button;
       };
@@ -627,33 +627,36 @@ private:
     updateAxisRangeButtonStates ();
   }
 
-  // Gives a button the view's background colour so it blends into the plot
-  // margins instead of standing out as a chrome widget.
-  static void matchViewBackground (QToolButton &button)
+  // Styles a range button to blend into the plot: the view's background
+  // colour with black text instead of the theme's chrome colours.
+  static void styleAxisRangeButton (QToolButton &button)
   {
     QPalette palette{ button.palette () };
     palette.setColor (QPalette::Button, QColor (Qt::white));
+    palette.setColor (QPalette::ButtonText, QColor (Qt::black));
     button.setPalette (palette);
   }
 
   // Places the range controls beside their axis captions: the power buttons
   // centred above the power caption, the time buttons right of the time
   // caption flush with the plot's right edge inside the bottom edge band,
-  // and the reset button in the bottom-left corner. Runs on construction and
-  // on every resize because the placements anchor to the plot geometry.
+  // and the reset button inset in the bottom-left corner. All gaps share
+  // one spacing. Runs on construction and on every resize because the
+  // placements anchor to the plot geometry.
   void layoutAxisRangeButtons ()
   {
-    // Power buttons: centred above the power caption, sitting on top of it.
+    // Power buttons: centred above the power caption with one spacing of
+    // gap to it.
     const auto powerCaption{ powerAxisCaptionRect () };
     const std::array<QToolButton *const, 2> powerRow{
       m_decreasePowerRangeButton,
       m_increasePowerRangeButton,
     };
-    layoutButtonRow (
-        powerRow,
-        qRound (powerCaption.center ().x ()
-                - (buttonRowWidth (powerRow) / rowCenterDivisor)),
-        qMax (0, m_margin - powerRow.front ()->sizeHint ().height ()));
+    layoutButtonRow (powerRow,
+                     qRound (powerCaption.center ().x ()
+                             - (buttonRowWidth (powerRow) / rowCenterDivisor)),
+                     qMax (0, m_margin - axisRangeSpacing
+                                  - powerRow.front ()->sizeHint ().height ()));
 
     // Time buttons: flush with the plot's right edge inside the bottom edge
     // band, to the right of the time caption; keep the row inside the widget
@@ -670,15 +673,15 @@ private:
                   + minutesLabelBelowOffset,
               height () - timeRow.front ()->sizeHint ().height ()));
 
-    // Reset button: bottom-left corner.
+    // Reset button: inset in the bottom-left corner by the shared spacing.
     const auto resetHint{ m_resetAxisRangesButton->sizeHint () };
-    m_resetAxisRangesButton->setGeometry (0, height () - resetHint.height (),
-                                          resetHint.width (),
-                                          resetHint.height ());
+    m_resetAxisRangesButton->setGeometry (
+        axisRangeSpacing, height () - resetHint.height () - axisRangeSpacing,
+        resetHint.width (), resetHint.height ());
   }
 
   // Lays a row of buttons out horizontally from (startX, startY), spacing
-  // them by axisRangeButtonSpacing.
+  // them by the shared axis-range spacing.
   static void layoutButtonRow (std::span<QToolButton *const> buttons,
                                int startX, int startY)
   {
@@ -687,7 +690,7 @@ private:
       {
         button->setGeometry (buttonX, startY, button->sizeHint ().width (),
                              button->sizeHint ().height ());
-        buttonX += button->sizeHint ().width () + axisRangeButtonSpacing;
+        buttonX += button->sizeHint ().width () + axisRangeSpacing;
       }
   }
 
@@ -701,8 +704,7 @@ private:
         total += button->sizeHint ().width ();
       }
     return total
-           + (axisRangeButtonSpacing
-              * (static_cast<int> (buttons.size ()) - 1));
+           + (axisRangeSpacing * (static_cast<int> (buttons.size ()) - 1));
   }
 
   // Range buttons disable at the limits: growing cannot widen the range at
@@ -767,9 +769,10 @@ private:
   static constexpr double maximumPowerRange{ 1500.0 };
   static constexpr double minimumTimeRange{ 20.0 };
   static constexpr double maximumTimeRange{ 240.0 };
-  static constexpr int axisRangeButtonSpacing{ 6 };
-  // Gap between the time caption and the time button row.
-  static constexpr int captionButtonGap{ 10 };
+  // Spacing shared by the range controls: between buttons in a row, between
+  // a caption and its buttons, and between the reset button and the widget
+  // edges.
+  static constexpr int axisRangeSpacing{ 6 };
   // Divides a button row width in half when centring the row on a caption.
   static constexpr double rowCenterDivisor{ 2.0 };
 
