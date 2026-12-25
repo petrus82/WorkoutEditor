@@ -16,6 +16,7 @@ namespace
 constexpr int testViewWidth{ 800 };
 constexpr int testViewHeight{ 600 };
 constexpr int plotTopEdge{ 100 };
+constexpr int plotBottomEdge{ 550 };
 
 // The view's default visible ranges (watts / minutes), the zoom step per
 // button click or wheel notch, and the visible-range limits zooming clamps
@@ -77,9 +78,11 @@ QToolButton *zoomButton (const WorkoutView &view, const char *objectName)
 } // namespace
 
 /**
- * @brief Registers the plot axis zoom tests: the explicit zoom buttons in
- * the view's top area and the middle-button wheel gestures on the left
- * (power) and bottom (time) edge bands.
+ * @brief Registers the plot axis zoom tests: the explicit zoom buttons at
+ * the corners where their axis' wheel action happens (power top-left,
+ * duration bottom-right inside the bottom edge band, reset bottom-left) and
+ * the middle-button wheel gestures on the left (power) and bottom (time)
+ * edge bands.
  */
 export void registerZoomTests ()
 {
@@ -93,6 +96,8 @@ export void registerZoomTests ()
           auto workout{ makePowerWorkout () };
           WorkoutView view{ &workout, nullptr };
           view.resize (testViewWidth, testViewHeight);
+          // Showing delivers the resize event the corner layout anchors to.
+          view.show ();
 
           auto *powerZoomOut{ zoomButton (view, "powerZoomOutButton") };
           auto *powerZoomIn{ zoomButton (view, "powerZoomInButton") };
@@ -105,23 +110,49 @@ export void registerZoomTests ()
                                   && resetScale != nullptr,
                               "all five zoom buttons exist");
 
-          // The row sits inside the reserved top area and within the
-          // widget bounds.
+          // Every button stays inside the widget.
           const std::array<QToolButton *, 5> buttons{
             powerZoomOut,   powerZoomIn, durationZoomOut,
             durationZoomIn, resetScale,
           };
           for (auto *button : buttons)
             {
-              checks.checkTrue (button->y () >= 0
-                                    && button->y () + button->height ()
-                                           <= plotTopEdge,
-                                "zoom buttons stay inside the top area");
-              checks.checkTrue (button->x () >= 0
-                                    && button->x () + button->width ()
-                                           <= testViewWidth,
-                                "zoom buttons stay inside the widget");
+              checks.checkTrue (
+                  button->x () >= 0
+                      && button->x () + button->width () <= testViewWidth
+                      && button->y () >= 0
+                      && button->y () + button->height () <= testViewHeight,
+                  "zoom buttons stay inside the widget");
             }
+
+          // Power buttons: flush in the top-left corner, side by side.
+          checks.checkEq (powerZoomOut->x (), 0,
+                          "the power row starts at the left edge");
+          checks.checkEq (powerZoomOut->y (), 0,
+                          "the power row starts at the top edge");
+          checks.checkEq (powerZoomIn->y (), powerZoomOut->y (),
+                          "the power row is horizontal");
+          checks.checkTrue (powerZoomIn->x () > powerZoomOut->x (),
+                            "power zoom-in sits right of power zoom-out");
+
+          // Duration buttons: flush in the bottom-right corner inside the
+          // bottom edge band, where the time wheel action happens.
+          checks.checkTrue (
+              durationZoomOut->y () >= plotBottomEdge,
+              "the duration row sits inside the bottom edge band");
+          checks.checkEq (durationZoomIn->x () + durationZoomIn->width (),
+                          testViewWidth,
+                          "the duration row ends at the right edge");
+          checks.checkEq (durationZoomOut->y () + durationZoomOut->height (),
+                          testViewHeight,
+                          "the duration row ends at the bottom edge");
+
+          // Reset: flush in the bottom-left corner.
+          checks.checkEq (resetScale->x (), 0, "reset sits at the left edge");
+          checks.checkEq (resetScale->y () + resetScale->height (),
+                          testViewHeight, "reset sits at the bottom edge");
+          checks.checkTrue (resetScale->y () >= plotBottomEdge,
+                            "reset sits inside the bottom edge band");
 
           // Power axis: one click per 50 W step, in and out.
           powerZoomIn->click ();

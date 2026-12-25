@@ -553,9 +553,10 @@ private:
 
   // --- Zoom controls ---
 
-  // Builds the explicit zoom controls: a row of buttons in the reserved top
-  // area mirroring the wheel gestures (power axis, time axis) plus a reset
-  // button restoring the default ranges.
+  // Builds the explicit zoom controls where their axis' wheel action
+  // happens: the power buttons at the top-left corner, the duration buttons
+  // at the bottom-right corner inside the bottom edge band, and a reset
+  // button restoring the default ranges at the bottom-left corner.
   void createZoomButtons ()
   {
     const auto addZoomButton
@@ -582,37 +583,63 @@ private:
     updateZoomButtonStates ();
   }
 
-  // Places the zoom buttons as a right-aligned, vertically centred row
-  // inside the reserved top area. Runs on construction and on every resize
-  // because the row anchors to the plot area's right edge.
+  // Places the zoom controls at the corners where their axis' wheel action
+  // happens: the power buttons flush in the top-left corner, the duration
+  // buttons flush in the bottom-right corner inside the bottom edge band,
+  // and the reset button flush in the bottom-left corner. Runs on
+  // construction and on every resize because the placements anchor to the
+  // widget's edges.
   void layoutZoomButtons ()
   {
-    const std::array<QToolButton *, 5> buttons{
-      m_powerZoomOutButton,   m_powerZoomInButton,    m_durationZoomOutButton,
-      m_durationZoomInButton, m_resetAxisScaleButton,
+    // Power buttons: top-left corner, side by side.
+    const std::array<QToolButton *, 2> powerRow{
+      m_powerZoomOutButton,
+      m_powerZoomInButton,
     };
-    int rowWidth{ 0 };
-    for (auto *button : buttons)
-      {
-        rowWidth += button->sizeHint ().width () + zoomButtonSpacing;
-      }
-    rowWidth -= zoomButtonSpacing;
+    layoutButtonRow (powerRow, 0, 0);
 
-    // Right-align the row above the plot frame; keep it inside the widget
-    // when the window is too narrow.
-    const double rowLeft{
-      plotArea ().right () - rowWidth,
+    // Duration buttons: bottom-right corner inside the bottom edge band;
+    // keep the row inside the widget when the window is too narrow.
+    const std::array<QToolButton *, 2> durationRow{
+      m_durationZoomOutButton,
+      m_durationZoomInButton,
     };
-    int buttonX{ qMax (qRound (rowLeft), 0) };
-    const int buttonY{
-      (m_topAreaHeight - buttons.front ()->sizeHint ().height ()) / 2,
-    };
+    layoutButtonRow (durationRow,
+                     qMax (width () - buttonRowWidth (durationRow), 0),
+                     height () - durationRow.front ()->sizeHint ().height ());
+
+    // Reset button: bottom-left corner.
+    const auto resetHint{ m_resetAxisScaleButton->sizeHint () };
+    m_resetAxisScaleButton->setGeometry (0, height () - resetHint.height (),
+                                         resetHint.width (),
+                                         resetHint.height ());
+  }
+
+  // Lays a row of buttons out horizontally from (startX, startY), spacing
+  // them by zoomButtonSpacing.
+  static void layoutButtonRow (std::span<QToolButton *const> buttons,
+                               int startX, int startY)
+  {
+    int buttonX{ startX };
     for (auto *button : buttons)
       {
-        button->setGeometry (buttonX, buttonY, button->sizeHint ().width (),
+        button->setGeometry (buttonX, startY, button->sizeHint ().width (),
                              button->sizeHint ().height ());
         buttonX += button->sizeHint ().width () + zoomButtonSpacing;
       }
+  }
+
+  // Total width of a horizontal button row including the inter-button
+  // spacing.
+  static int buttonRowWidth (std::span<QToolButton *const> buttons)
+  {
+    int total{ 0 };
+    for (const auto *button : buttons)
+      {
+        total += button->sizeHint ().width ();
+      }
+    return total
+           + (zoomButtonSpacing * (static_cast<int> (buttons.size ()) - 1));
   }
 
   // Zoom buttons disable at the visible-range limits: zooming further in
