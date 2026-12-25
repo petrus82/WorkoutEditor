@@ -755,6 +755,8 @@ private:
       // Files carry no units: reset to the default display unit.
       m_durationUnitBox->setCurrentIndex (minutesDurationUnitIndex);
     }
+    // The combo reset above blocks its signal, so sync the plot directly.
+    m_workoutView->setTimeAxisInMinutes (durationInMinutes ());
     m_previousIntensityUnit
         = currentIntensityUnit ().value_or (m_previousIntensityUnit);
     updateIntensitySuffixes ();
@@ -1520,6 +1522,7 @@ private:
         inMinutes ? previousSubDuration / secondsPerMinute
                   : previousSubDuration * secondsPerMinute);
     m_populatingFields = false;
+    m_workoutView->setTimeAxisInMinutes (inMinutes);
   }
 
   // The duration unit combo stores 0 for seconds and 1 for minutes; the

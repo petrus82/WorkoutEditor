@@ -46,6 +46,9 @@ constexpr int clicksFromTimeFloorToCeiling{ 22 };
 // One standard wheel notch.
 constexpr int wheelNotch{ 120 };
 
+// One default duration step, used to probe the time-axis tick labels.
+constexpr double tenMinutes{ 10.0 };
+
 // Wheel probe positions: inside the left edge band (half of the 50 px left
 // margin), inside the bottom edge band (25 px below the bottom frame line),
 // the plot interior and the top area — the latter two never adjust the
@@ -420,6 +423,43 @@ export void registerAxisTests ()
         });
 
   registry.add (
+      "view.timeAxisUnitAdjustsCaptionAndTicks",
+      [] (testing::FailureCollector &checks)
+        {
+          GlobalStateGuard globalStateGuard;
+          auto workout{ makePowerWorkout () };
+          WorkoutView view{ &workout, nullptr };
+
+          // The default display unit is minutes.
+          checks.checkEq (WorkoutViewTests::timeAxisCaptionOf (view),
+                          QStringLiteral ("Minutes"),
+                          "the time caption defaults to minutes");
+          checks.checkEq (
+              WorkoutViewTests::timeAxisTickLabelOf (view, tenMinutes),
+              QStringLiteral ("10"), "minute ticks are labelled in minutes");
+
+          // Seconds: the caption and the tick labels follow the unit.
+          view.setTimeAxisInMinutes (false);
+          checks.checkEq (WorkoutViewTests::timeAxisCaptionOf (view),
+                          QStringLiteral ("Seconds"),
+                          "the time caption follows the seconds unit");
+          checks.checkEq (
+              WorkoutViewTests::timeAxisTickLabelOf (view, tenMinutes),
+              QStringLiteral ("600"), "ticks are labelled in seconds");
+          checks.checkEq (WorkoutViewTests::timeAxisTickLabelOf (view, 0.0),
+                          QStringLiteral ("0"), "the origin stays zero");
+
+          // Back to minutes.
+          view.setTimeAxisInMinutes (true);
+          checks.checkEq (WorkoutViewTests::timeAxisCaptionOf (view),
+                          QStringLiteral ("Minutes"),
+                          "the time caption follows the minutes unit");
+          checks.checkEq (
+              WorkoutViewTests::timeAxisTickLabelOf (view, tenMinutes),
+              QStringLiteral ("10"), "ticks are labelled in minutes again");
+        });
+
+  registry.add (
       "mainwindow.axisRangeControlsInWorkoutView",
       [] (testing::FailureCollector &checks)
         {
@@ -449,5 +489,45 @@ export void registerAxisTests ()
           checks.checkEq (WorkoutViewTests::maxPowerOf (*view),
                           defaultMaxPower,
                           "the app's reset restores the power range");
+        });
+
+  registry.add (
+      "mainwindow.durationUnitUpdatesAxisCaption",
+      [] (testing::FailureCollector &checks)
+        {
+          MainWindowFixture fixture;
+          auto *view{ fixture.workoutView () };
+          if (view == nullptr)
+            {
+              checks.fail ("workout view exists");
+              return;
+            }
+
+          checks.checkEq (WorkoutViewTests::timeAxisCaptionOf (*view),
+                          QStringLiteral ("Minutes"),
+                          "the plot starts with the minutes caption");
+
+          checks.requireTrue (fixture.selectDurationUnit (false),
+                              "the seconds unit is selectable");
+          checks.checkEq (WorkoutViewTests::timeAxisCaptionOf (*view),
+                          QStringLiteral ("Seconds"),
+                          "switching to seconds updates the plot caption");
+
+          // Loading a workout resets the duration combo with its signals
+          // blocked, so the plot must follow the explicit sync instead.
+          checks.checkTrue (
+              fixture.loadWorkout (makePowerWorkout ()).has_value (),
+              "loading the workout succeeds");
+          checks.checkEq (WorkoutViewTests::timeAxisCaptionOf (*view),
+                          QStringLiteral ("Minutes"),
+                          "loading a workout resets the plot caption");
+
+          // The unit combo still drives the plot after loading.
+          checks.requireTrue (fixture.selectDurationUnit (false),
+                              "the seconds unit is selectable after loading");
+          checks.checkEq (
+              WorkoutViewTests::timeAxisCaptionOf (*view),
+              QStringLiteral ("Seconds"),
+              "switching to seconds updates the plot caption again");
         });
 }

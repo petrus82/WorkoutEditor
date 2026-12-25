@@ -52,6 +52,14 @@ public:
     update ();
   }
 
+  // The time axis displays minutes or seconds; the caption and the tick
+  // labels follow the unit. The model always keeps durations in seconds.
+  void setTimeAxisInMinutes (bool inMinutes)
+  {
+    m_timeAxisInMinutes = inMinutes;
+    update ();
+  }
+
   // --- Axis range ---
   // Adjusting the axis range changes the visible range of one axis in fixed
   // steps (50 W on the power axis, 10 min on the time axis), clamped to the
@@ -127,6 +135,16 @@ public:
       m_increaseTimeRangeButton,
     };
     return buttonRowWidth (timeRow);
+  }
+
+  QString timeAxisCaption () const
+  { return m_timeAxisInMinutes ? tr ("Minutes") : tr ("Seconds"); }
+
+  QString timeAxisTickLabel (double minutes) const
+  {
+    const double displayedValue
+        = m_timeAxisInMinutes ? minutes : minutes * secondsPerMinute;
+    return QString::number (static_cast<int> (displayedValue));
   }
 
   double getX (double minutes) const
@@ -209,15 +227,15 @@ protected:
             QRectF (tickX - (xAxisLabelWidth / 2),
                     rect.bottom () + xAxisLabelBelowOffset, xAxisLabelWidth,
                     m_margin - xAxisLabelMarginGap),
-            Qt::AlignHCenter | Qt::AlignTop, QString::number (int (minute)));
+            Qt::AlignHCenter | Qt::AlignTop, timeAxisTickLabel (minute));
       }
 
     // Add unit labels
     painter.setFont (m_titleFont);
     painter.drawText (powerAxisCaptionRect (),
                       Qt::AlignRight | Qt::AlignVCenter, QString ("Watts"));
-    painter.drawText (timeAxisCaptionRect (), Qt::AlignHCenter | Qt::AlignTop,
-                      QString ("Minutes"));
+    painter.drawText (timeAxisCaptionRect (), Qt::AlignRight | Qt::AlignTop,
+                      timeAxisCaption ());
     painter.setFont (m_standardFont);
 
     paintIntervals (painter);
@@ -763,6 +781,7 @@ private:
   double m_powerStep{ defaultPowerStep };
   double m_maxDuration{ defaultMaxDuration };
   double m_durationStep{ defaultDurationStep };
+  bool m_timeAxisInMinutes{ true };
   // Explicit axis-range controls (created in the constructor).
   QToolButton *m_decreasePowerRangeButton{ nullptr };
   QToolButton *m_increasePowerRangeButton{ nullptr };
@@ -798,6 +817,12 @@ public:
 
   static QRectF timeAxisCaptionRect (const WorkoutView &view)
   { return view.timeAxisCaptionRect (); }
+
+  static QString timeAxisCaptionOf (const WorkoutView &view)
+  { return view.timeAxisCaption (); }
+
+  static QString timeAxisTickLabelOf (const WorkoutView &view, double minutes)
+  { return view.timeAxisTickLabel (minutes); }
 
   static double powerStepOf (const WorkoutView &view)
   { return view.m_powerStep; }
