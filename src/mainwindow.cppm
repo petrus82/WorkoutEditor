@@ -12,6 +12,17 @@ using namespace QColorConstants;
 using Workout = std::unique_ptr<Workouts::Workout>;
 using namespace Colors;
 
+// File formats the save dialog offers. Mirrors the library's file
+// extensions: FIT and PLAN accept every intensity kind, while ERG carries
+// absolute watts and MRC carries %FTP values.
+export enum class SaveFileFormat : std::uint8_t
+{
+  Fit,
+  Plan,
+  Erg,
+  Mrc,
+};
+
 export class MainWindowUI : public QMainWindow
 {
   friend class MainWindowUITests;
@@ -78,14 +89,18 @@ public:
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentSave)), "&Save",
         m_menu);
     saveAction->setObjectName ("saveAction");
+    m_saveAction = saveAction;
     QObject::connect (saveAction, &QAction::triggered, this,
                       &MainWindowUI::saveFile);
     QAction *saveAsAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::DocumentSaveAs)),
         "Save &as...", m_menu);
     saveAsAction->setObjectName ("saveAsAction");
+    m_saveAsAction = saveAsAction;
     QObject::connect (saveAsAction, &QAction::triggered, this,
                       &MainWindowUI::saveFileAs);
+    // Both start disabled: the initial workout carries no unsaved input.
+    updateSaveActionState ();
     QAction *quitAction = getQtObjectPtr<QAction> (
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::ApplicationExit)), "&Quit",
         m_menu);
@@ -693,6 +708,9 @@ private:
     clearIntervalSelection ();
     m_workout = std::move (openedWorkout);
     m_fileName = std::move (fileName);
+    // An adopted workout is either freshly opened or freshly created: both
+    // start without unsaved changes.
+    markClean ();
     synchronizeWorkoutControls ();
     refreshModelAndView ();
     return {};
@@ -742,6 +760,32 @@ private:
   void updateNewActionState ()
   { m_newAction->setEnabled (hasWorkoutInput ()); }
 
+  // The save actions are enabled exactly when unsaved changes exist on top
+  // of something to save: metadata edits on an empty workout leave them
+  // disabled, since there is nothing worth writing.
+  bool hasUnsavedChanges () const { return m_dirty && hasWorkoutInput (); }
+
+  void updateSaveActionState ()
+  {
+    const auto enabled{ hasUnsavedChanges () };
+    m_saveAction->setEnabled (enabled);
+    m_saveAsAction->setEnabled (enabled);
+  }
+
+  // Records a user data change; the save actions follow immediately.
+  void markDirty ()
+  {
+    m_dirty = true;
+    updateSaveActionState ();
+  }
+
+  // Records a clean state after open, new or a successful save.
+  void markClean ()
+  {
+    m_dirty = false;
+    updateSaveActionState ();
+  }
+
   void synchronizeWorkoutControls ()
   {
     m_intensityBasis = basisForWorkout (*m_workout);
@@ -766,29 +810,48 @@ private:
 
   IntensityBasis basisForWorkout (const Workouts::Workout &workout) const
   {
-    for (const auto &interval : workout.getIntervals ())
-      {
-        if (containsHeartRateIntensity (interval))
-          {
-            return IntensityBasis::HeartRate;
-          }
-      }
-    return m_intensityBasis;
+    return collectIntensities (workout).heartRate ? IntensityBasis::HeartRate
+                                                  : m_intensityBasis;
   }
 
-  static bool containsHeartRateIntensity (const Workouts::Interval &interval)
+  // The intensity kinds a workout carries, sub-intervals at any depth
+  // included. Drives the workout-type sync and the save-format limits.
+  struct WorkoutIntensities
+  {
+    bool heartRate{ false };
+    bool powerZone{ false };
+    bool watts{ false };
+    bool percentFtp{ false };
+  };
+
+  static WorkoutIntensities
+  collectIntensities (const Workouts::Workout &workout)
+  {
+    WorkoutIntensities intensities;
+    for (const auto &interval : workout.getIntervals ())
+      {
+        collectIntervalIntensities (interval, intensities);
+      }
+    return intensities;
+  }
+
+  static void collectIntervalIntensities (const Workouts::Interval &interval,
+                                          WorkoutIntensities &intensities)
   {
     using Workouts::IntensityUnit;
-    const auto unit{ interval.getIntensity ().getType () };
-    if (unit == IntensityUnit::HeartRateBPM
-        || unit == IntensityUnit::PercentMaxHR
-        || unit == IntensityUnit::HeartRateZone)
+    switch (interval.getIntensity ().getType ())
       {
-        return true;
+      case IntensityUnit::Watts: intensities.watts = true; break;
+      case IntensityUnit::PercentFTP: intensities.percentFtp = true; break;
+      case IntensityUnit::PowerZone: intensities.powerZone = true; break;
+      case IntensityUnit::HeartRateBPM:
+      case IntensityUnit::PercentMaxHR:
+      case IntensityUnit::HeartRateZone: intensities.heartRate = true; break;
       }
-    return std::ranges::any_of (
-        interval.getSubIntervals (), [] (const Workouts::Interval &child)
-          { return containsHeartRateIntensity (child); });
+    for (const auto &subInterval : interval.getSubIntervals ())
+      {
+        collectIntervalIntensities (subInterval, intensities);
+      }
   }
 
   void saveFile ()
@@ -808,7 +871,9 @@ private:
             // argument when the string contains no place marker.
             QString (QObject::tr ("Cannot save file. %1"))
                 .arg (QString::fromStdString (retVal.error ())));
+        return;
       }
+    markClean ();
   }
 
   void saveFileAs ()
@@ -819,7 +884,8 @@ private:
     QFileDialog dialog (this, QObject::tr ("Save workout as"));
     dialog.setFileMode (QFileDialog::AnyFile);
     dialog.setAcceptMode (QFileDialog::AcceptMode::AcceptSave);
-    dialog.setNameFilter (tr ("Workout files (*.fit *.plan *.erg *.mrc)"));
+    // Only the formats the workout can actually be written to are offered.
+    dialog.setNameFilter (saveFileFilter ());
     dialog.setDirectory (defaultDir);
     if (!m_fileName.isEmpty ())
       {
@@ -836,6 +902,55 @@ private:
       }
   }
 
+  // The save dialog offers one filter per format the current workout can be
+  // written to. FIT and PLAN carry every intensity kind; ERG stores absolute
+  // watts and MRC stores %FTP values, so heart-rate or power-zone content —
+  // and workouts mixing both power kinds — are limited to FIT and PLAN.
+  std::vector<SaveFileFormat> allowedSaveFormats () const
+  {
+    const auto intensities{ collectIntensities (*m_workout) };
+    std::vector<SaveFileFormat> allowed{
+      SaveFileFormat::Fit,
+      SaveFileFormat::Plan,
+    };
+    const bool powerOnly{ !intensities.heartRate && !intensities.powerZone };
+    if (powerOnly && !intensities.percentFtp)
+      {
+        allowed.push_back (SaveFileFormat::Erg);
+      }
+    if (powerOnly && !intensities.watts)
+      {
+        allowed.push_back (SaveFileFormat::Mrc);
+      }
+    return allowed;
+  }
+
+  // The dialog's name filter: one entry per allowed format, joined with
+  // Qt's multi-filter separator.
+  QString saveFileFilter () const
+  {
+    QStringList filters;
+    for (const auto format : allowedSaveFormats ())
+      {
+        filters.append (saveFormatFilterText (format));
+      }
+    return filters.join (QStringLiteral (";;"));
+  }
+
+  static QString saveFormatFilterText (SaveFileFormat format)
+  {
+    switch (format)
+      {
+      case SaveFileFormat::Fit: return QObject::tr ("FIT files (*.fit)");
+      case SaveFileFormat::Plan: return QObject::tr ("PLAN files (*.plan)");
+      case SaveFileFormat::Erg: return QObject::tr ("ERG files (*.erg)");
+      case SaveFileFormat::Mrc: return QObject::tr ("MRC files (*.mrc)");
+      }
+    // SaveFileFormat is a closed scoped enum and every format is handled
+    // above, so this point is unreachable.
+    std::unreachable ();
+  }
+
   void saveFileAsSelected (const std::optional<QString> &selectedFile)
   {
     if (!selectedFile)
@@ -846,6 +961,7 @@ private:
     if (auto result{ m_workout->saveFile (file) }; result)
       {
         m_fileName = *selectedFile;
+        markClean ();
       }
     else
       {
@@ -1047,6 +1163,7 @@ private:
       {
         root->setText (name);
       }
+    markDirty ();
   }
 
   // Writes the notes edit back to the workout. Runs only for user edits;
@@ -1058,6 +1175,7 @@ private:
         return;
       }
     m_workout->setNotes (m_workoutNotesEdit->toPlainText ().toStdString ());
+    markDirty ();
   }
 
   // Refreshes the statistics labels from the workout. The duration always
@@ -1235,6 +1353,7 @@ private:
       {
         Workouts::Workout::setFtp (static_cast<std::uint16_t> (value));
       }
+    markDirty ();
     refreshModelAndView ();
   }
 
@@ -1259,6 +1378,9 @@ private:
       }
     m_intensityBasis = basis;
     m_workout->setIntervals (Workouts::Intervals{});
+    // Erasing the old intervals is an unsaved change; an empty workout
+    // still leaves the save actions disabled via hasWorkoutInput.
+    markDirty ();
     clearIntervalSelection ();
     refreshModelAndView ();
     rebindCapacitySpinbox ();
@@ -1414,6 +1536,7 @@ private:
         Workouts::IntensityPair{ static_cast<std::uint16_t> (clampedLow),
                                  static_cast<std::uint16_t> (clampedHigh) },
         unit });
+    markDirty ();
     refreshModelAndView ();
     selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
   }
@@ -1503,6 +1626,7 @@ private:
         Workouts::IntensityPair{ static_cast<std::uint16_t> (value),
                                  highTarget },
         *unit });
+    markDirty ();
     refreshModelAndView ();
     selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
   }
@@ -1577,6 +1701,7 @@ private:
     const auto seconds = inMinutes ? std::lround (value * secondsPerMinute)
                                    : static_cast<long long> (value);
     interval->setDuration (std::chrono::seconds (seconds));
+    markDirty ();
     refreshModelAndView ();
     selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
   }
@@ -1593,6 +1718,7 @@ private:
         Intensity{ IntensityPair{ defaultIntensity, defaultIntensity },
                    *unit },
         std::chrono::seconds (defaultDurationSeconds) });
+    markDirty ();
     refreshModelAndView ();
     selectTopLevelRow (m_workout->getIntervals ().size () - 1);
   }
@@ -1617,6 +1743,7 @@ private:
     auto last{ first };
     ++last;
     m_workout->removeIntervals (first, last);
+    markDirty ();
     refreshModelAndView ();
     clearIntervalSelection ();
   }
@@ -1651,6 +1778,7 @@ private:
                                       m_subIntervalIntensity->value ()) },
                    *unit },
         std::chrono::seconds (seconds) });
+    markDirty ();
     refreshModelAndView ();
     selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
   }
@@ -1677,6 +1805,7 @@ private:
       {
         return;
       }
+    markDirty ();
     refreshModelAndView ();
     clearIntervalSelection ();
   }
@@ -1707,6 +1836,7 @@ private:
         .end = end,
         .times = times,
     });
+    markDirty ();
     refreshModelAndView ();
     // Re-select the interval so the panel reflects the new repeat.
     selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
@@ -1742,6 +1872,7 @@ private:
         return;
       }
     interval->removeRepeat (static_cast<std::ptrdiff_t> (repeatIndex));
+    markDirty ();
     refreshModelAndView ();
     // Re-select the interval so the panel reflects the removal.
     selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
@@ -1754,6 +1885,9 @@ private:
     // Every data change funnels through here, so the New button's state
     // stays in sync with the input existence.
     updateNewActionState ();
+    // The save actions follow the dirty state, which mutations record via
+    // markDirty and adopt/save reset via markClean.
+    updateSaveActionState ();
     // The statistics labels follow every data change as well.
     updateWorkoutStatistics ();
   }
@@ -1874,6 +2008,8 @@ private:
   QStandardItemModel *m_repeatListModel{ nullptr };
   QAction *m_removeIntervalAction{ nullptr };
   QAction *m_newAction{ nullptr };
+  QAction *m_saveAction{ nullptr };
+  QAction *m_saveAsAction{ nullptr };
 
   // Current selection: the interval path (top-level index followed by
   // sub-interval indices) and the node kind of the selected row.
@@ -1882,6 +2018,9 @@ private:
 
   // Suppresses field write-back while the panel is populated on selection.
   bool m_populatingFields{ false };
+  // Unsaved user changes exist; the save actions are enabled exactly then,
+  // together with workout input to save (see hasUnsavedChanges).
+  bool m_dirty{ false };
   // Suppresses capacity write-back while the spinbox is rebound to the
   // other basis (FTP <-> max heart rate).
   bool m_rebindingCapacity{ false };
@@ -2042,6 +2181,10 @@ public:
 
   static QString fileName (const MainWindowUI &window)
   { return window.m_fileName; }
+
+  // The name filter the save dialog builds for the current workout.
+  static QString saveFileFilter (const MainWindowUI &window)
+  { return window.saveFileFilter (); }
 
   static IntensityBasis intensityBasis (const MainWindowUI &window)
   { return window.m_intensityBasis; }

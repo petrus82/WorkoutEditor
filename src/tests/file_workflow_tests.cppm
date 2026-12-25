@@ -15,6 +15,15 @@ constexpr Workouts::PowerType fileLowIntensity{ 100 };
 constexpr Workouts::PowerType fileHighIntensity{ 200 };
 constexpr int fileDurationSeconds{ 60 };
 
+// Dirty-state editing fixtures: a two-interval watts workout gives the
+// edit sequence a spare interval for the final removal, and the edit
+// values differ from the populated defaults.
+constexpr int twoIntervalCount{ 2 };
+constexpr int editedIntensityPercentFtp{ 55 };
+constexpr double editedDurationMinutes{ 2.0 };
+constexpr int editedFtpWatts{ 250 };
+constexpr int firstRepeatRow{ 0 };
+
 Workouts::Workout makeFileWorkout ()
 {
   using namespace Workouts;
@@ -24,6 +33,75 @@ Workouts::Workout makeFileWorkout ()
       Intensity{ IntensityPair{ fileLowIntensity, fileHighIntensity },
                  IntensityUnit::Watts },
       std::chrono::seconds{ fileDurationSeconds } });
+  return workout;
+}
+
+Workouts::Workout makeTwoWattWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "Two interval workout", "Dirty-state editing fixture." };
+  Workouts::Workout::setFtp (fileFtp);
+  for (int index{ 0 }; index < twoIntervalCount; ++index)
+    {
+      workout.addInterval (Interval{
+          Intensity{ IntensityPair{ fileLowIntensity, fileHighIntensity },
+                     IntensityUnit::Watts },
+          std::chrono::seconds{ fileDurationSeconds } });
+    }
+  return workout;
+}
+
+Workouts::Workout makePercentFtpWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "Percent FTP workout", "Relative intensity fixture." };
+  workout.addInterval (Interval{
+      Intensity{ IntensityPair{ PowerValues::relLower, PowerValues::relUpper },
+                 IntensityUnit::PercentFTP },
+      std::chrono::seconds{ fileDurationSeconds } });
+  return workout;
+}
+
+Workouts::Workout makeMixedPowerWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "Mixed power", "Watts and %FTP fixture." };
+  Workouts::Workout::setFtp (fileFtp);
+  workout.addInterval (Interval{
+      Intensity{ IntensityPair{ fileLowIntensity, fileHighIntensity },
+                 IntensityUnit::Watts },
+      std::chrono::seconds{ fileDurationSeconds } });
+  workout.addInterval (Interval{
+      Intensity{ IntensityPair{ PowerValues::relLower, PowerValues::relUpper },
+                 IntensityUnit::PercentFTP },
+      std::chrono::seconds{ fileDurationSeconds } });
+  return workout;
+}
+
+Workouts::Workout makeWattsWithPercentFtpSubWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "Watts with %FTP sub", "Nested intensity fixture." };
+  Workouts::Workout::setFtp (fileFtp);
+  Interval parent{ Intensity{
+                       IntensityPair{ fileLowIntensity, fileHighIntensity },
+                       IntensityUnit::Watts },
+                   std::chrono::seconds{ fileDurationSeconds } };
+  parent.addSubInterval (Interval{
+      Intensity{ IntensityPair{ PowerValues::relLower, PowerValues::relUpper },
+                 IntensityUnit::PercentFTP },
+      std::chrono::seconds{ fileDurationSeconds } });
+  workout.addInterval (std::move (parent));
+  return workout;
+}
+
+Workouts::Workout makePowerZoneWorkout ()
+{
+  using namespace Workouts;
+  Workout workout{ "Power zone workout", "Zone intensity fixture." };
+  workout.addInterval (
+      Interval{ Intensity{ PowerValues::powerZone, IntensityUnit::PowerZone },
+                std::chrono::seconds{ fileDurationSeconds } });
   return workout;
 }
 
@@ -332,5 +410,227 @@ export void registerFileWorkflowTests ()
           QCoreApplication::processEvents ();
           checks.checkTrue (QApplication::activeModalWidget () == nullptr,
                             "no-op leaves no modal dialog or timer behind");
+        });
+
+  // Save and Save as are enabled exactly when unsaved changes exist on top
+  // of something to save: an empty workout stays disabled even for metadata
+  // edits, a clean load has nothing to save, and saving clears the state.
+  registry.add (
+      "file.saveDisabledWithoutUnsavedWork",
+      [] (testing::FailureCollector &checks)
+        {
+          MainWindowFixture fixture;
+          auto *saveAction = checks.requireNotNull (fixture.saveAction (),
+                                                    "save action exists");
+          auto *saveAsAction = checks.requireNotNull (fixture.saveAsAction (),
+                                                      "save-as action exists");
+          checks.checkTrue (!saveAction->isEnabled (),
+                            "save disabled without data");
+          checks.checkTrue (!saveAsAction->isEnabled (),
+                            "save-as disabled without data");
+
+          // Metadata alone is not data: the buttons stay disabled.
+          fixture.workoutNameEdit ()->setText ("Just a name");
+          checks.checkTrue (!saveAction->isEnabled (),
+                            "save disabled for a name-only edit without data");
+          checks.checkTrue (!saveAsAction->isEnabled (),
+                            "save-as disabled for a name-only edit "
+                            "without data");
+
+          // A clean load leaves nothing to save.
+          checks.requireTrue (
+              fixture.loadWorkout (makeFileWorkout ()).has_value (),
+              "workout loaded");
+          checks.checkTrue (!saveAction->isEnabled (),
+                            "save disabled after a clean load");
+          checks.checkTrue (!saveAsAction->isEnabled (),
+                            "save-as disabled after a clean load");
+
+          // Adding an interval is unsaved work.
+          auto *addIntervalAction = checks.requireNotNull (
+              fixture.addIntervalAction (), "add interval action exists");
+          addIntervalAction->trigger ();
+          checks.checkTrue (saveAction->isEnabled (),
+                            "save enabled after an interval was added");
+          checks.checkTrue (saveAsAction->isEnabled (),
+                            "save-as enabled after an interval was added");
+
+          // Saving clears the dirty state.
+          QTemporaryDir directory;
+          checks.requireTrue (directory.isValid (),
+                              "temporary directory is available");
+          const auto savePath{ temporaryPath (directory, "saved.plan") };
+          fixture.saveFileAs (QString::fromStdString (savePath.string ()));
+          checks.checkTrue (std::filesystem::exists (savePath),
+                            "save created the file");
+          checks.checkTrue (!saveAction->isEnabled (),
+                            "save disabled after saving");
+          checks.checkTrue (!saveAsAction->isEnabled (),
+                            "save-as disabled after saving");
+        });
+
+  // Every data mutation marks the workout dirty, and every successful save
+  // clears the state again.
+  registry.add (
+      "file.saveDirtyOnEveryEdit",
+      [] (testing::FailureCollector &checks)
+        {
+          QTemporaryDir directory;
+          checks.requireTrue (directory.isValid (),
+                              "temporary directory is available");
+          const auto savePath = QString::fromStdString (
+              temporaryPath (directory, "edited.plan").string ());
+
+          MainWindowFixture fixture;
+          checks.requireTrue (
+              fixture.loadWorkout (makeTwoWattWorkout ()).has_value (),
+              "two-interval workout loaded");
+          auto *saveAction = checks.requireNotNull (fixture.saveAction (),
+                                                    "save action exists");
+          checks.checkTrue (!saveAction->isEnabled (),
+                            "save disabled after a clean load");
+
+          // Each edit re-enables save; saving clears the dirty state again.
+          const auto editEnablesSave
+              = [&checks, &fixture, saveAction,
+                 savePath] (std::string_view description, auto &&edit)
+            {
+              edit ();
+              checks.checkTrue (
+                  saveAction->isEnabled (),
+                  std::format ("save enabled after {}", description));
+              fixture.saveFileAs (savePath);
+              checks.checkTrue (!saveAction->isEnabled (),
+                                "save cleared the dirty state");
+            };
+
+          editEnablesSave (
+              "a name edit",
+              [&fixture] { fixture.workoutNameEdit ()->setText ("Renamed"); });
+          editEnablesSave (
+              "a notes edit", [&fixture]
+                { fixture.workoutNotesEdit ()->setPlainText ("New notes."); });
+          checks.requireTrue (fixture.selectInterval ({ 0 }),
+                              "interval selected for editing");
+          editEnablesSave ("an intensity edit",
+                           [&fixture]
+                             {
+                               fixture.intensityValue ()->setValue (
+                                   editedIntensityPercentFtp);
+                             });
+          editEnablesSave ("a duration edit",
+                           [&fixture]
+                             {
+                               fixture.durationValue ()->setValue (
+                                   editedDurationMinutes);
+                             });
+          editEnablesSave ("a sub-interval added", [&fixture]
+                             { fixture.addSubIntervalButton ()->click (); });
+          checks.requireTrue (fixture.selectInterval ({ 0, 0 }),
+                              "sub-interval selected for removal");
+          editEnablesSave (
+              "a sub-interval removed",
+              [&fixture] { fixture.removeSubIntervalButton ()->click (); });
+          checks.requireTrue (fixture.selectInterval ({ 0 }),
+                              "interval selected for a repeat");
+          editEnablesSave ("a repeat added", [&fixture]
+                             { fixture.addRepeatButton ()->click (); });
+          editEnablesSave (
+              "a repeat removed",
+              [&fixture, &checks]
+                {
+                  checks.requireTrue (
+                      selectRepeatRow (*fixture.repeatList (), firstRepeatRow),
+                      "repeat row selected for removal");
+                  fixture.removeRepeatButton ()->click ();
+                });
+          editEnablesSave (
+              "a capacity edit", [&fixture]
+                { fixture.capacitySpinBox ()->setValue (editedFtpWatts); });
+          checks.requireTrue (fixture.selectInterval ({ 0 }),
+                              "interval selected for removal");
+          editEnablesSave ("an interval removed", [&fixture]
+                             { fixture.removeIntervalAction ()->trigger (); });
+          checks.checkEq (fixture.workout ()->getIntervals ().size (),
+                          std::size_t{ 1 },
+                          "one interval remains after the removal");
+        });
+
+  // The save dialog offers one filter per format the workout can be written
+  // to: FIT and PLAN carry every intensity kind; ERG stores absolute watts
+  // and MRC stores %FTP values, so heart-rate, power-zone and mixed content
+  // are limited to FIT and PLAN. Sub-intervals count towards the content.
+  registry.add (
+      "file.saveFilterMatchesIntensityContent",
+      [] (testing::FailureCollector &checks)
+        {
+          constexpr auto fitPlan = QStringLiteral ("FIT files (*.fit);;"
+                                                   "PLAN files (*.plan)");
+
+          MainWindowFixture fixture;
+
+          // Absolute watts: FIT, PLAN and ERG are offered; MRC needs %FTP.
+          checks.requireTrue (
+              fixture.loadWorkout (makeFileWorkout ()).has_value (),
+              "watts workout loaded");
+          checks.checkEq (fixture.saveFileFilter (),
+                          QStringLiteral ("FIT files (*.fit);;"
+                                          "PLAN files (*.plan);;"
+                                          "ERG files (*.erg)"),
+                          "watts workout offers ERG but not MRC");
+
+          // %FTP only: ERG needs absolute watts and is withheld; MRC is
+          // offered.
+          checks.requireTrue (
+              fixture.loadWorkout (makePercentFtpWorkout ()).has_value (),
+              "percent-FTP workout loaded");
+          checks.checkEq (fixture.saveFileFilter (),
+                          QStringLiteral ("FIT files (*.fit);;"
+                                          "PLAN files (*.plan);;"
+                                          "MRC files (*.mrc)"),
+                          "percent-FTP workout offers MRC but not ERG");
+
+          // Mixed power kinds: neither ERG nor MRC can represent both.
+          checks.requireTrue (
+              fixture.loadWorkout (makeMixedPowerWorkout ()).has_value (),
+              "mixed power workout loaded");
+          checks.checkEq (fixture.saveFileFilter (), fitPlan,
+                          "mixed power workout offers only FIT and PLAN");
+
+          // A %FTP sub-interval rules ERG out even under a watts parent:
+          // the analysis reaches sub-intervals at any depth.
+          checks.requireTrue (
+              fixture.loadWorkout (makeWattsWithPercentFtpSubWorkout ())
+                  .has_value (),
+              "watts workout with %FTP sub loaded");
+          checks.checkEq (fixture.saveFileFilter (), fitPlan,
+                          "nested %FTP rules ERG out");
+
+          // Power zones: only FIT and PLAN carry zones.
+          checks.requireTrue (
+              fixture.loadWorkout (makePowerZoneWorkout ()).has_value (),
+              "power-zone workout loaded");
+          checks.checkEq (fixture.saveFileFilter (), fitPlan,
+                          "power-zone workout offers only FIT and PLAN");
+
+          // Heart rate: neither ERG nor MRC is a heart-rate format.
+          checks.requireTrue (
+              fixture.loadWorkout (makeHeartRateWorkout ()).has_value (),
+              "heart-rate workout loaded");
+          checks.checkEq (fixture.saveFileFilter (), fitPlan,
+                          "heart-rate workout offers only FIT and PLAN");
+
+          // An empty workout carries no intensity content: every format is
+          // offered.
+          checks.requireTrue (
+              fixture.loadWorkout (Workouts::Workout{ "Empty workout", "" })
+                  .has_value (),
+              "empty workout loaded");
+          checks.checkEq (fixture.saveFileFilter (),
+                          QStringLiteral ("FIT files (*.fit);;"
+                                          "PLAN files (*.plan);;"
+                                          "ERG files (*.erg);;"
+                                          "MRC files (*.mrc)"),
+                          "empty workout offers every format");
         });
 }

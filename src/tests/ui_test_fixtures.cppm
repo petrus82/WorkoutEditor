@@ -342,6 +342,10 @@ public:
   IntensityBasis intensityBasis () const
   { return MainWindowUITests::intensityBasis (m_window); }
 
+  // The name filter the save dialog builds for the current workout.
+  QString saveFileFilter () const noexcept
+  { return MainWindowUITests::saveFileFilter (m_window); }
+
   bool selectRow (const QModelIndex &index)
   {
     if (!index.isValid () || treeView () == nullptr
