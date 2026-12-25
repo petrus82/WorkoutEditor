@@ -17,7 +17,7 @@ Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. One ex
 
 ## Static analysis
 
-- The clang-tidy check set lives in `.clangd` (`clang-analyzer-*`, `cppcoreguidelines-*`, `performance-*`, `readability-*`, minus `readability-redundant-access-specifiers`; variable names must be at least 2 characters). There is no `.clang-tidy` file — keep `.clangd` as the single source of truth.
+- The clang-tidy check set lives in `.clang-tidy` (`clang-analyzer-*`, `cppcoreguidelines-*`, `performance-*`, `readability-*`, minus `readability-redundant-access-specifiers`; variable names must be at least 2 characters). clangd reads `.clang-tidy` too, so the checks stay a single source of truth; `.clangd` keeps only the compile-flag and editor settings that clang-tidy cannot use.
 - Run checks from the CLI against the build compilation database: `clang-tidy -p build <files>` (one invocation per file). `clangd --check` can crash on hover for module units (a CommentLexer bug), so clang-tidy is the reliable way to get diagnostics.
 - Conventions the checks enforce — follow them so the tree stays warning-free:
   - No magic numbers: give every meaningful literal a named constant. In tests reuse `PowerValues`, `HeartRateValues` and `StatisticsValues` from `src/tests/ui_test_fixtures.cppm`; for test-local values add a constant to the anonymous-namespace constant block at the top of the file.

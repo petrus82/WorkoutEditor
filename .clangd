@@ -1,0 +1,10 @@
+Diagnostics:
+  UnusedIncludes: Strict
+
+Completion:
+  HeaderInsertion: Never
+
+CompileFlags:
+  CompilationDatabase: "build"
+  Remove: ['-fdeps-format=*', '-fmodule-mapper=*' ]
+  Add: ['-std=c++23']

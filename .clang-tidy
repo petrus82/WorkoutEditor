@@ -1,0 +1,8 @@
+# clang-tidy check set shared by the CLI and clangd: clangd merges this file
+# with its own .clangd config (which takes precedence), so the checks stay a
+# single source of truth. .clangd holds only the compile-flag and editor
+# settings that clang-tidy cannot use.
+Checks: '-*,clang-analyzer-*,cppcoreguidelines-*,performance-*,readability-*,-readability-redundant-access-specifiers'
+CheckOptions:
+  - key: readability-identifier-length.MinimumVariableNameLength
+    value: '2'
