@@ -165,6 +165,7 @@ target_sources(UiTests
       src/tests/file_workflow_tests.cppm
       src/tests/repeat_tests.cppm
       src/tests/axis_tests.cppm
+      src/tests/settings_tests.cppm
       src/tests/ui_tests.cppm
 )
 target_link_libraries(UiTests PUBLIC

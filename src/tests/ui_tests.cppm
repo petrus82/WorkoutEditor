@@ -10,6 +10,7 @@ import workout_type_tests;
 import file_workflow_tests;
 import repeat_tests;
 import axis_tests;
+import settings_tests;
 import mainwindow;
 import workoutmodel;
 import workoutview;
@@ -1343,6 +1344,7 @@ export void registerUiTests ()
   registerFileWorkflowTests ();
   registerRepeatTests ();
   registerAxisTests ();
+  registerSettingsTests ();
 }
 
 namespace

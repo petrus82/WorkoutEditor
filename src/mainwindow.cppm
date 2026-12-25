@@ -5,6 +5,7 @@ import workoutlib;
 import workoutmodel;
 import workoutcommon;
 import workoutview;
+import settings;
 import qobjectptr;
 
 using namespace Qt::StringLiterals;
@@ -39,13 +40,14 @@ public:
     // workout is created.
     Workouts::Workout::setFtp (defaultFtpWatts);
     addMenues ();
-    setWindowState (Qt::WindowMaximized);
+    restoreWindowState ();
     QWidget *center = getQtObjectPtr<QWidget> ();
     this->setCentralWidget (center);
     QHBoxLayout *centralLayout = getQtObjectPtr<QHBoxLayout> (center);
     centralLayout->addWidget (m_splitter);
 
     createLeftPanel ();
+    loadZoneColors ();
     createCenterPanel ();
     createRightPanel ();
 
@@ -245,34 +247,38 @@ public:
 
     // Push labels to the right
     topLayout->addStretch (1);
-    for (int i = 0; i < zoneColors.size (); ++i)
+    for (qsizetype index{ 0 }; index < m_zoneLabelColors.size (); ++index)
       {
         auto *zoneWidget = getQtObjectPtr<QWidget> (topFrame);
         auto *zoneLayout = getQtObjectPtr<QHBoxLayout> (zoneWidget);
         zoneLayout->setContentsMargins (0, 0, 0, 0);
         zoneLayout->setSpacing (zoneItemSpacing);
 
-        // Colored square
-        auto *colorLabel = getQtObjectPtr<QLabel> (zoneWidget);
-        colorLabel->setFixedSize (colorSquareSize, colorSquareSize);
-        colorLabel->setStyleSheet (
-            QString ("background-color: %1; border-radius: 3px;")
-                .arg (zoneColors.at (i).name ()));
+        // Colored square: a clickable button that opens the color chooser
+        // for this zone, styled as the former rounded color label.
+        auto *colorButton = getQtObjectPtr<QPushButton> (zoneWidget);
+        colorButton->setFixedSize (colorSquareSize, colorSquareSize);
+        colorButton->setCursor (Qt::PointingHandCursor);
+        colorButton->setToolTip (tr ("Change zone %1 color").arg (index + 1));
+        applyZoneColorStyle (*colorButton, m_zoneLabelColors.at (index));
+        QObject::connect (colorButton, &QPushButton::clicked, this,
+                          [this, index] { onZoneColorClicked (index); });
+        m_zoneColorButtons.push_back (colorButton);
 
         // Zone name
-        auto *textLabel
-            = getQtObjectPtr<QLabel> (QString ("Z%1").arg (i + 1), zoneWidget);
+        auto *textLabel = getQtObjectPtr<QLabel> (
+            QString ("Z%1").arg (index + 1), zoneWidget);
 
         // Power range
         auto *rangeLabel
-            = getQtObjectPtr<QLabel> (zoneRanges.at (i), zoneWidget);
+            = getQtObjectPtr<QLabel> (zoneRanges.at (index), zoneWidget);
         rangeLabel->setStyleSheet (R"(
           color: gray;
           margin-left: 4 px;
           margin-right: 8 px;
           )");
 
-        zoneLayout->addWidget (colorLabel);
+        zoneLayout->addWidget (colorButton);
         zoneLayout->addWidget (textLabel);
         zoneLayout->addWidget (rangeLabel);
 
@@ -635,7 +641,83 @@ public:
     m_splitter->addWidget (m_rightPanelStack);
   }
 
+protected:
+  // Persists the window geometry and state when the window closes, so the
+  // next start restores the last window settings. The zone colors persist
+  // immediately on every change (see applyZoneColor).
+  void closeEvent (QCloseEvent *event) override
+  {
+    m_settings.saveWindow (*this);
+    QMainWindow::closeEvent (event);
+  }
+
 private:
+  // --- Window settings and zone colors (persisted via m_settings) ---
+
+  // Restores the last window geometry and state; without stored settings the
+  // window starts maximized as before.
+  void restoreWindowState ()
+  {
+    if (m_settings.hasWindowSettings ())
+      {
+        m_settings.restoreWindow (*this);
+      }
+    else
+      {
+        setWindowState (Qt::WindowMaximized);
+      }
+  }
+
+  // Loads the persisted zone-label colors. A missing or malformed list
+  // (wrong count, unparsable entries) keeps the default zone colors.
+  void loadZoneColors ()
+  {
+    const auto saved{ m_settings.zoneColors () };
+    if (saved.size () == Colors::powerZoneCount)
+      {
+        m_zoneLabelColors = saved;
+      }
+  }
+
+  // Opens the color chooser for a zone label. A valid choice is applied and
+  // persisted; cancelling leaves the color untouched.
+  void onZoneColorClicked (qsizetype zoneIndex)
+  {
+    const auto chosen = QColorDialog::getColor (
+        m_zoneLabelColors.value (zoneIndex), this, tr ("Select zone color"));
+    if (chosen.isValid ())
+      {
+        applyZoneColor (zoneIndex, chosen);
+      }
+  }
+
+  // Applies a zone color to its button and persists the full color list. The
+  // dialog-free counterpart of onZoneColorClicked; tests drive it directly.
+  void applyZoneColor (qsizetype zoneIndex, const QColor &color)
+  {
+    if (zoneIndex < 0
+        || zoneIndex >= static_cast<qsizetype> (m_zoneColorButtons.size ()))
+      {
+        return;
+      }
+    // Bounds-checked above; QList offers no non-const at() to write through.
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-avoid-unchecked-container-access)
+    m_zoneLabelColors[zoneIndex] = color;
+    applyZoneColorStyle (
+        *m_zoneColorButtons.at (static_cast<std::size_t> (zoneIndex)), color);
+    m_settings.setZoneColors (m_zoneLabelColors);
+  }
+
+  // The zone color square as a flat rounded button: keeps the look of the
+  // former color QLabel (rounded rectangle, no button frame) while being
+  // clickable.
+  static void applyZoneColorStyle (QPushButton &button, const QColor &color)
+  {
+    button.setStyleSheet (
+        QString ("background-color: %1; border-radius: 3px; border: none;")
+            .arg (color.name ()));
+  }
+
   void openFile ()
   {
     const auto defaultDir
@@ -2011,6 +2093,23 @@ private:
   QAction *m_saveAction{ nullptr };
   QAction *m_saveAsAction{ nullptr };
 
+  // Clickable zone-label color buttons, one per power zone, and the colors
+  // they display; the colors persist through m_settings.
+  std::vector<QPushButton *> m_zoneColorButtons;
+  QList<QColor> m_zoneLabelColors{ Colors::zoneColors };
+
+  // Persistent settings storage: the application's user-scope INI file,
+  // wrapped by AppSettings. Declaration order matters — m_settings wraps
+  // m_appSettings, so m_appSettings must be constructed first.
+  QSettings m_appSettings{
+    QSettings::IniFormat, QSettings::UserScope,
+    QString::fromUtf8 (AppSettings::organizationName.data (),
+                       AppSettings::organizationName.size ()),
+    QString::fromUtf8 (AppSettings::applicationName.data (),
+                       AppSettings::applicationName.size ())
+  };
+  AppSettings m_settings{ m_appSettings };
+
   // Current selection: the interval path (top-level index followed by
   // sub-interval indices) and the node kind of the selected row.
   std::vector<std::size_t> m_selectedPath;
@@ -2192,4 +2291,18 @@ public:
   static Workouts::voidReturn
   validatePowerZones (MainWindowUI &window, const Workouts::Workout &workout)
   { return window.validatePowerZones (workout); }
+
+  // Zone-label color buttons and their persisted colors. applyZoneColor is
+  // the dialog-free counterpart of the clicked handler, so tests can drive
+  // the color change without opening the color chooser.
+  static const std::vector<QPushButton *> &
+  zoneColorButtons (const MainWindowUI &window)
+  { return window.m_zoneColorButtons; }
+
+  static void applyZoneColor (MainWindowUI &window, qsizetype zoneIndex,
+                              const QColor &color)
+  { window.applyZoneColor (zoneIndex, color); }
+
+  static QList<QColor> zoneLabelColors (const MainWindowUI &window)
+  { return window.m_zoneLabelColors; }
 };

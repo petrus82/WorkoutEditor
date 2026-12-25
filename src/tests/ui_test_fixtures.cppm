@@ -166,6 +166,39 @@ private:
   Workouts::HrType m_maxHeartRate;
 };
 
+/**
+ * @brief Redirects the user-scope INI settings location to a fresh temporary
+ * directory for the guard's lifetime.
+ *
+ * Windows under test never read or write the real user configuration: every
+ * QSettings(IniFormat, UserScope) — including windows built inside a test's
+ * scope — resolves to the guard's directory. Destruction restores the default
+ * location (the GenericConfigLocation base QSettings derives its paths from).
+ */
+export class SettingsSandboxGuard
+{
+public:
+  SettingsSandboxGuard ()
+  {
+    QSettings::setPath (QSettings::IniFormat, QSettings::UserScope,
+                        m_tempDir.path ());
+  }
+  SettingsSandboxGuard (const SettingsSandboxGuard &) = delete;
+  SettingsSandboxGuard &operator= (const SettingsSandboxGuard &) = delete;
+  SettingsSandboxGuard (SettingsSandboxGuard &&) = delete;
+  SettingsSandboxGuard &operator= (SettingsSandboxGuard &&) = delete;
+
+  ~SettingsSandboxGuard ()
+  {
+    QSettings::setPath (QSettings::IniFormat, QSettings::UserScope,
+                        QStandardPaths::writableLocation (
+                            QStandardPaths::GenericConfigLocation));
+  }
+
+private:
+  QTemporaryDir m_tempDir;
+};
+
 export struct ModalDialogResult
 {
   bool dialogSeen{ false };
@@ -452,9 +485,21 @@ public:
                                      [this] { newAction ()->trigger (); });
   }
 
+  const std::vector<QPushButton *> &zoneColorButtons () const noexcept
+  { return MainWindowUITests::zoneColorButtons (m_window); }
+
+  void applyZoneColor (qsizetype zoneIndex, const QColor &color)
+  { MainWindowUITests::applyZoneColor (m_window, zoneIndex, color); }
+
+  QList<QColor> zoneLabelColors () const noexcept
+  { return MainWindowUITests::zoneLabelColors (m_window); }
+
 private:
-  // Declaration order is intentional: the window is destroyed before the
-  // guard restores the global values captured before window construction.
+  // Declaration order is intentional: the settings sandbox is active before
+  // the window is built (its QSettings resolves to the sandbox directory)
+  // and destroyed after the window. The window is destroyed before the
+  // global-state guard restores the values captured before construction.
+  SettingsSandboxGuard m_settingsSandbox;
   GlobalStateGuard m_globalState;
   MainWindowUI m_window;
 };
