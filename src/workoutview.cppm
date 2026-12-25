@@ -24,13 +24,13 @@ public:
       {
         std::terminate ();
       }
-    createZoomButtons ();
+    createAxisRangeButtons ();
   }
 
   void setMaxPower (double watts)
   {
     m_maxPower = qMax (minimumAxisValue, watts);
-    refreshAxisScale ();
+    refreshAxisRanges ();
   }
 
   void setPowerStep (double watts)
@@ -43,7 +43,7 @@ public:
   {
     m_maxDuration = qMax (minimumAxisValue,
                           qRound (minutes / m_durationStep) * m_durationStep);
-    refreshAxisScale ();
+    refreshAxisRanges ();
   }
 
   void setDurationStep (double minutes)
@@ -52,45 +52,43 @@ public:
     update ();
   }
 
-  // --- Axis zoom ---
-  // Zooming adjusts the visible range of one axis in fixed steps (50 W on
-  // the power axis, 10 min on the time axis), clamped to the visible-range
-  // limits. Zooming in shrinks the range, zooming out grows it. A range a
-  // setter placed outside the limits is never moved further out of them:
-  // zooming in never expands a range at or below the floor, zooming out
-  // never shrinks a range at or above the ceiling.
-  void zoomInPower ()
-  {
-    m_maxPower = std::min (
-        m_maxPower, qMax (m_maxPower - powerZoomStep, minimumVisiblePower));
-    refreshAxisScale ();
-  }
-
-  void zoomOutPower ()
+  // --- Axis range ---
+  // Adjusting the axis range changes the visible range of one axis in fixed
+  // steps (50 W on the power axis, 10 min on the time axis), clamped to the
+  // range limits. Growing the range widens it, shrinking narrows it. A range
+  // a setter placed outside the limits is never moved further out of them:
+  // shrinking never widens a range at or below the floor, growing never
+  // narrows a range at or above the ceiling.
+  void increasePowerAxisRange ()
   {
     m_maxPower = std::max (
-        m_maxPower, qMin (m_maxPower + powerZoomStep, maximumVisiblePower));
-    refreshAxisScale ();
+        m_maxPower, qMin (m_maxPower + powerRangeStep, maximumPowerRange));
+    refreshAxisRanges ();
   }
 
-  void zoomInDuration ()
+  void decreasePowerAxisRange ()
   {
-    m_maxDuration
-        = std::min (m_maxDuration, qMax (m_maxDuration - durationZoomStep,
-                                         minimumVisibleDuration));
-    refreshAxisScale ();
+    m_maxPower = std::min (
+        m_maxPower, qMax (m_maxPower - powerRangeStep, minimumPowerRange));
+    refreshAxisRanges ();
   }
 
-  void zoomOutDuration ()
+  void increaseTimeAxisRange ()
   {
-    m_maxDuration
-        = std::max (m_maxDuration, qMin (m_maxDuration + durationZoomStep,
-                                         maximumVisibleDuration));
-    refreshAxisScale ();
+    m_maxDuration = std::max (
+        m_maxDuration, qMin (m_maxDuration + timeRangeStep, maximumTimeRange));
+    refreshAxisRanges ();
+  }
+
+  void decreaseTimeAxisRange ()
+  {
+    m_maxDuration = std::min (
+        m_maxDuration, qMax (m_maxDuration - timeRangeStep, minimumTimeRange));
+    refreshAxisRanges ();
   }
 
   // Restores the default visible ranges of both axes.
-  void resetAxisScale ()
+  void resetAxisRanges ()
   {
     setMaxPower (defaultMaxPower);
     setMaxDuration (defaultMaxDuration);
@@ -101,6 +99,34 @@ public:
     return QRectF (m_margin, m_topAreaHeight,
                    width () - m_margin - plotRightPadding,
                    height () - m_margin - m_topAreaHeight);
+  }
+
+  // Rects of the axis captions drawn in paintEvent. The range buttons anchor
+  // to them, so tests observe their placement through them.
+  QRectF powerAxisCaptionRect () const
+  {
+    return QRectF (wattsLabelLeft, m_margin, m_margin - labelMarginGap,
+                   labelStripHeight);
+  }
+
+  QRectF timeAxisCaptionRect () const
+  {
+    const QRectF rect = plotArea ();
+    const double rightEdge
+        = rect.right () - timeAxisButtonRowWidth () - captionButtonGap;
+    return QRectF (qMax (0.0, rightEdge - minutesLabelWidth),
+                   rect.bottom () + minutesLabelBelowOffset, minutesLabelWidth,
+                   m_margin - minutesLabelMarginGap);
+  }
+
+  // Width of the time button row the time caption anchors to.
+  int timeAxisButtonRowWidth () const
+  {
+    const std::array<QToolButton *const, 2> timeRow{
+      m_decreaseTimeRangeButton,
+      m_increaseTimeRangeButton,
+    };
+    return buttonRowWidth (timeRow);
   }
 
   double getX (double minutes) const
@@ -188,15 +214,10 @@ protected:
 
     // Add unit labels
     painter.setFont (m_titleFont);
-
-    painter.drawText (QRectF (wattsLabelLeft, m_margin,
-                              m_margin - labelMarginGap, labelStripHeight),
+    painter.drawText (powerAxisCaptionRect (),
                       Qt::AlignRight | Qt::AlignVCenter, QString ("Watts"));
-    painter.drawText (
-        QRectF (rect.left () + (rect.width () / 2) - minutesLabelOffset,
-                rect.bottom () + minutesLabelBelowOffset, minutesLabelWidth,
-                m_margin - minutesLabelMarginGap),
-        Qt::AlignHCenter | Qt::AlignTop, QString ("Minutes"));
+    painter.drawText (timeAxisCaptionRect (), Qt::AlignHCenter | Qt::AlignTop,
+                      QString ("Minutes"));
     painter.setFont (m_standardFont);
 
     paintIntervals (painter);
@@ -234,16 +255,16 @@ protected:
     if (isLeftEdgeBand (position))
       {
         // Left edge band: the power axis runs vertically, so vertical
-        // scrolling drives it — up zooms in, down zooms out.
+        // scrolling drives it — up grows the visible range, down shrinks it.
         if (delta.y () > 0)
           {
-            zoomInPower ();
+            increasePowerAxisRange ();
             event->accept ();
             return;
           }
         if (delta.y () < 0)
           {
-            zoomOutPower ();
+            decreasePowerAxisRange ();
             event->accept ();
             return;
           }
@@ -252,17 +273,17 @@ protected:
       {
         // Bottom edge band: the time axis runs horizontally. Horizontal
         // scrolling maps onto it directly; a plain wheel only delivers
-        // vertical deltas, which fall back to the same up-zooms-in mapping.
+        // vertical deltas, which fall back to the same up-grows mapping.
         const int effectiveDelta{ delta.x () != 0 ? delta.x () : delta.y () };
         if (effectiveDelta > 0)
           {
-            zoomInDuration ();
+            increaseTimeAxisRange ();
             event->accept ();
             return;
           }
         if (effectiveDelta < 0)
           {
-            zoomOutDuration ();
+            decreaseTimeAxisRange ();
             event->accept ();
             return;
           }
@@ -276,7 +297,7 @@ protected:
   void resizeEvent (QResizeEvent *event) override
   {
     QWidget::resizeEvent (event);
-    layoutZoomButtons ();
+    layoutAxisRangeButtons ();
   }
 
 private:
@@ -551,72 +572,95 @@ private:
       }
   }
 
-  // --- Zoom controls ---
+  // --- Axis range controls ---
 
-  // Builds the explicit zoom controls where their axis' wheel action
-  // happens: the power buttons at the top-left corner, the duration buttons
-  // at the bottom-right corner inside the bottom edge band, and a reset
-  // button restoring the default ranges at the bottom-left corner.
-  void createZoomButtons ()
+  // Builds the explicit range controls beside their axis captions: the
+  // power buttons above the power caption, the time buttons right of the
+  // time caption inside the bottom edge band, and a reset button restoring
+  // the default ranges at the bottom-left corner.
+  void createAxisRangeButtons ()
   {
-    const auto addZoomButton
+    const auto addAxisRangeButton
         = [this] (const char *objectName, const QString &text,
                   void (WorkoutView::*slot) ()) -> QToolButton *
       {
         auto *button{ getQtObjectPtr<QToolButton> (this) };
         button->setObjectName (objectName);
         button->setText (text);
+        matchViewBackground (*button);
         QObject::connect (button, &QToolButton::clicked, this, slot);
         return button;
       };
-    m_powerZoomOutButton = addZoomButton ("powerZoomOutButton", tr ("Power -"),
-                                          &WorkoutView::zoomOutPower);
-    m_powerZoomInButton = addZoomButton ("powerZoomInButton", tr ("Power +"),
-                                         &WorkoutView::zoomInPower);
-    m_durationZoomOutButton = addZoomButton (
-        "durationZoomOutButton", tr ("Time -"), &WorkoutView::zoomOutDuration);
-    m_durationZoomInButton = addZoomButton (
-        "durationZoomInButton", tr ("Time +"), &WorkoutView::zoomInDuration);
-    m_resetAxisScaleButton = addZoomButton (
-        "resetAxisScaleButton", tr ("Reset"), &WorkoutView::resetAxisScale);
-    layoutZoomButtons ();
-    updateZoomButtonStates ();
+    m_decreasePowerRangeButton
+        = addAxisRangeButton ("decreasePowerRangeButton", QStringLiteral ("-"),
+                              &WorkoutView::decreasePowerAxisRange);
+    m_increasePowerRangeButton
+        = addAxisRangeButton ("increasePowerRangeButton", QStringLiteral ("+"),
+                              &WorkoutView::increasePowerAxisRange);
+    m_decreaseTimeRangeButton
+        = addAxisRangeButton ("decreaseTimeRangeButton", QStringLiteral ("-"),
+                              &WorkoutView::decreaseTimeAxisRange);
+    m_increaseTimeRangeButton
+        = addAxisRangeButton ("increaseTimeRangeButton", QStringLiteral ("+"),
+                              &WorkoutView::increaseTimeAxisRange);
+    m_resetAxisRangesButton = addAxisRangeButton (
+        "resetAxisRangesButton", tr ("Reset"), &WorkoutView::resetAxisRanges);
+    layoutAxisRangeButtons ();
+    updateAxisRangeButtonStates ();
   }
 
-  // Places the zoom controls at the corners where their axis' wheel action
-  // happens: the power buttons flush in the top-left corner, the duration
-  // buttons flush in the bottom-right corner inside the bottom edge band,
-  // and the reset button flush in the bottom-left corner. Runs on
-  // construction and on every resize because the placements anchor to the
-  // widget's edges.
-  void layoutZoomButtons ()
+  // Gives a button the view's background colour so it blends into the plot
+  // margins instead of standing out as a chrome widget.
+  static void matchViewBackground (QToolButton &button)
   {
-    // Power buttons: top-left corner, side by side.
-    const std::array<QToolButton *, 2> powerRow{
-      m_powerZoomOutButton,
-      m_powerZoomInButton,
-    };
-    layoutButtonRow (powerRow, 0, 0);
+    QPalette palette{ button.palette () };
+    palette.setColor (QPalette::Button, QColor (Qt::white));
+    button.setPalette (palette);
+  }
 
-    // Duration buttons: bottom-right corner inside the bottom edge band;
-    // keep the row inside the widget when the window is too narrow.
-    const std::array<QToolButton *, 2> durationRow{
-      m_durationZoomOutButton,
-      m_durationZoomInButton,
+  // Places the range controls beside their axis captions: the power buttons
+  // centred above the power caption, the time buttons right of the time
+  // caption flush with the plot's right edge inside the bottom edge band,
+  // and the reset button in the bottom-left corner. Runs on construction and
+  // on every resize because the placements anchor to the plot geometry.
+  void layoutAxisRangeButtons ()
+  {
+    // Power buttons: centred above the power caption, sitting on top of it.
+    const auto powerCaption{ powerAxisCaptionRect () };
+    const std::array<QToolButton *const, 2> powerRow{
+      m_decreasePowerRangeButton,
+      m_increasePowerRangeButton,
     };
-    layoutButtonRow (durationRow,
-                     qMax (width () - buttonRowWidth (durationRow), 0),
-                     height () - durationRow.front ()->sizeHint ().height ());
+    layoutButtonRow (
+        powerRow,
+        qRound (powerCaption.center ().x ()
+                - (buttonRowWidth (powerRow) / rowCenterDivisor)),
+        qMax (0, m_margin - powerRow.front ()->sizeHint ().height ()));
+
+    // Time buttons: flush with the plot's right edge inside the bottom edge
+    // band, to the right of the time caption; keep the row inside the widget
+    // when the window is too narrow.
+    const std::array<QToolButton *const, 2> timeRow{
+      m_decreaseTimeRangeButton,
+      m_increaseTimeRangeButton,
+    };
+    layoutButtonRow (
+        timeRow,
+        qMax (0, static_cast<int> (plotArea ().right ())
+                     - buttonRowWidth (timeRow)),
+        qMin (static_cast<int> (plotArea ().bottom ())
+                  + minutesLabelBelowOffset,
+              height () - timeRow.front ()->sizeHint ().height ()));
 
     // Reset button: bottom-left corner.
-    const auto resetHint{ m_resetAxisScaleButton->sizeHint () };
-    m_resetAxisScaleButton->setGeometry (0, height () - resetHint.height (),
-                                         resetHint.width (),
-                                         resetHint.height ());
+    const auto resetHint{ m_resetAxisRangesButton->sizeHint () };
+    m_resetAxisRangesButton->setGeometry (0, height () - resetHint.height (),
+                                          resetHint.width (),
+                                          resetHint.height ());
   }
 
   // Lays a row of buttons out horizontally from (startX, startY), spacing
-  // them by zoomButtonSpacing.
+  // them by axisRangeButtonSpacing.
   static void layoutButtonRow (std::span<QToolButton *const> buttons,
                                int startX, int startY)
   {
@@ -625,7 +669,7 @@ private:
       {
         button->setGeometry (buttonX, startY, button->sizeHint ().width (),
                              button->sizeHint ().height ());
-        buttonX += button->sizeHint ().width () + zoomButtonSpacing;
+        buttonX += button->sizeHint ().width () + axisRangeButtonSpacing;
       }
   }
 
@@ -639,32 +683,32 @@ private:
         total += button->sizeHint ().width ();
       }
     return total
-           + (zoomButtonSpacing * (static_cast<int> (buttons.size ()) - 1));
+           + (axisRangeButtonSpacing
+              * (static_cast<int> (buttons.size ()) - 1));
   }
 
-  // Zoom buttons disable at the visible-range limits: zooming further in
-  // that direction cannot change the axis any more.
-  void updateZoomButtonStates ()
+  // Range buttons disable at the limits: growing cannot widen the range at
+  // the ceiling, shrinking cannot narrow it at the floor any further.
+  void updateAxisRangeButtonStates ()
   {
-    m_powerZoomInButton->setEnabled (m_maxPower > minimumVisiblePower);
-    m_powerZoomOutButton->setEnabled (m_maxPower < maximumVisiblePower);
-    m_durationZoomInButton->setEnabled (m_maxDuration
-                                        > minimumVisibleDuration);
-    m_durationZoomOutButton->setEnabled (m_maxDuration
-                                         < maximumVisibleDuration);
+    m_increasePowerRangeButton->setEnabled (m_maxPower < maximumPowerRange);
+    m_decreasePowerRangeButton->setEnabled (m_maxPower > minimumPowerRange);
+    m_increaseTimeRangeButton->setEnabled (m_maxDuration < maximumTimeRange);
+    m_decreaseTimeRangeButton->setEnabled (m_maxDuration > minimumTimeRange);
   }
 
-  // Shared follow-up for every axis-scale change: refreshes the zoom-button
+  // Shared follow-up for every axis-range change: refreshes the button
   // states and schedules a repaint.
-  void refreshAxisScale ()
+  void refreshAxisRanges ()
   {
-    updateZoomButtonStates ();
+    updateAxisRangeButtonStates ();
     update ();
   }
 
   // The edge bands are the margins between the plot frame's outermost lines
   // and the widget edges: the left band holds the watt labels, the bottom
-  // band the minute labels. Wheel scrolling only zooms inside these bands.
+  // band the minute labels. Wheel scrolling only adjusts the axis range
+  // inside these bands.
   bool isLeftEdgeBand (const QPointF &position) const
   { return position.x () < plotArea ().left (); }
 
@@ -691,22 +735,25 @@ private:
   static constexpr int xAxisLabelWidth{ 50 };
   static constexpr int xAxisLabelBelowOffset{ 4 };
   static constexpr int xAxisLabelMarginGap{ 10 };
-  static constexpr int minutesLabelOffset{ 50 };
   static constexpr int minutesLabelBelowOffset{ 20 };
   static constexpr int minutesLabelWidth{ 75 };
   static constexpr int minutesLabelMarginGap{ 20 };
   static constexpr int repeatCountAboveOffset{ 20 };
   static constexpr int repeatRowSpacing{ 25 };
 
-  // Axis zoom: the visible-range step per action (wheel notch or button
-  // click) and the limits the zoom clamps to.
-  static constexpr double powerZoomStep{ 50.0 };
-  static constexpr double durationZoomStep{ 10.0 };
-  static constexpr double minimumVisiblePower{ 100.0 };
-  static constexpr double maximumVisiblePower{ 1500.0 };
-  static constexpr double minimumVisibleDuration{ 20.0 };
-  static constexpr double maximumVisibleDuration{ 240.0 };
-  static constexpr int zoomButtonSpacing{ 6 };
+  // Axis range: the step per action (wheel notch or button click) and the
+  // limits the range clamps to.
+  static constexpr double powerRangeStep{ 50.0 };
+  static constexpr double timeRangeStep{ 10.0 };
+  static constexpr double minimumPowerRange{ 100.0 };
+  static constexpr double maximumPowerRange{ 1500.0 };
+  static constexpr double minimumTimeRange{ 20.0 };
+  static constexpr double maximumTimeRange{ 240.0 };
+  static constexpr int axisRangeButtonSpacing{ 6 };
+  // Gap between the time caption and the time button row.
+  static constexpr int captionButtonGap{ 10 };
+  // Divides a button row width in half when centring the row on a caption.
+  static constexpr double rowCenterDivisor{ 2.0 };
 
   const Workout *m_workout;
 
@@ -716,12 +763,12 @@ private:
   double m_powerStep{ defaultPowerStep };
   double m_maxDuration{ defaultMaxDuration };
   double m_durationStep{ defaultDurationStep };
-  // Explicit zoom controls (created in the constructor).
-  QToolButton *m_powerZoomOutButton{ nullptr };
-  QToolButton *m_powerZoomInButton{ nullptr };
-  QToolButton *m_durationZoomOutButton{ nullptr };
-  QToolButton *m_durationZoomInButton{ nullptr };
-  QToolButton *m_resetAxisScaleButton{ nullptr };
+  // Explicit axis-range controls (created in the constructor).
+  QToolButton *m_decreasePowerRangeButton{ nullptr };
+  QToolButton *m_increasePowerRangeButton{ nullptr };
+  QToolButton *m_decreaseTimeRangeButton{ nullptr };
+  QToolButton *m_increaseTimeRangeButton{ nullptr };
+  QToolButton *m_resetAxisRangesButton{ nullptr };
   qint16 m_margin{ plotMargin };
   qint16 m_topAreaHeight{ topAreaHeight };
   const QFont m_titleFont{ "Adwaita Sans", 12 };
@@ -745,6 +792,12 @@ public:
 
   static double maxPowerOf (const WorkoutView &view)
   { return view.m_maxPower; }
+
+  static QRectF powerAxisCaptionRect (const WorkoutView &view)
+  { return view.powerAxisCaptionRect (); }
+
+  static QRectF timeAxisCaptionRect (const WorkoutView &view)
+  { return view.timeAxisCaptionRect (); }
 
   static double powerStepOf (const WorkoutView &view)
   { return view.m_powerStep; }
