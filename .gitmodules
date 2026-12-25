@@ -1,0 +1,3 @@
+[submodule "WorkoutLib"]
+	path = external/WorkoutLib
+	url = https://github.com/petrus82/workoutlib
