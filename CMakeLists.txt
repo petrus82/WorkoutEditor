@@ -30,7 +30,13 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test)
-find_package(workoutlib CONFIG REQUIRED)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/WorkoutLib/CMakeLists.txt")
+  add_subdirectory(external/WorkoutLib)
+else()
+  # Fallback for checkouts without the submodule (fresh clone without
+  # submodule init): use the system-installed package instead.
+  find_package(workoutlib CONFIG REQUIRED)
+endif()
 
 qt_standard_project_setup()
 

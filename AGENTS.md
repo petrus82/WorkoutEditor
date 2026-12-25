@@ -26,7 +26,7 @@ Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. One ex
 
 ## External dependencies
 
-- `workoutlib` is a system-installed CMake package (`/usr/lib/cmake/workoutlib`), depends on GarminFit. Its source project lives in `../WorkoutLib` (its own `AGENTS.md` applies there) — change library behavior there, rebuild/install it, then pick it up here.
+- `workoutlib` is a git submodule at `external/WorkoutLib` (remote: github.com/petrus82/workoutlib, depends on GarminFit; its own `AGENTS.md` applies there). The editor builds it from source via `add_subdirectory` — no install step; change library behavior there, then commit, push the submodule, and update the parent's gitlink. The system-installed copy (`/usr/lib/cmake/workoutlib`) is only a fallback when the submodule checkout is missing.
 - gtest is linked as a plain system library (`-lgtest`, headers in `/usr/include/gtest`) — there is no `find_package(gtest)`; don't add one.
 - `import std` works only with the experimental gate set in `cmake/stdlib-modules.cmake`. If CMake updates and you get "Experimental `import std` support not enabled", run `python extract_uuid.py` and update the `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` UUID for your CMake version in that file.
 
