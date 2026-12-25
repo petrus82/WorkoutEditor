@@ -153,6 +153,9 @@ export struct ModalDialogResult
   bool dialogSeen{ false };
   bool clicked{ false };
   bool failed{ false };
+  // The dialog's main text, so tests can assert that the library's error
+  // reason reaches the user instead of a generic message.
+  QString text{};
 };
 
 // Runs an action that may open a modal dialog while two stack-owned timers
@@ -178,6 +181,7 @@ withModalDialogResponder (QDialogButtonBox::StandardButton button,
               return;
             }
           result.dialogSeen = true;
+          result.text = box->text ();
           auto *buttonBox{ box->findChild<QDialogButtonBox *> () };
           auto *buttonWidget
               = buttonBox == nullptr ? nullptr : buttonBox->button (button);

@@ -110,6 +110,9 @@ export void registerFileWorkflowTests ()
           checks.checkTrue (result.dialogSeen && result.clicked
                                 && !result.failed,
                             "malformed-input error dialog is answered");
+          checks.checkTrue (result.text.contains ("No token section found."),
+                            "open-failure dialog shows the library error "
+                            "reason");
           checks.checkEq (fixture.workout ()->getName (), originalName,
                           "failed open preserves the workout name");
           checks.checkEq (fixture.workout ()->getIntervals ().size (),
@@ -156,6 +159,10 @@ export void registerFileWorkflowTests ()
           checks.checkTrue (result.dialogSeen && result.clicked
                                 && !result.failed,
                             "save-failure error dialog is answered");
+          checks.checkTrue (result.text.contains ("No valid Workout file "
+                                                  "extension"),
+                            "save-failure dialog shows the library error "
+                            "reason");
           checks.checkEq (fixture.fileName (),
                           QString::fromStdString (savePath.string ()),
                           "failed save preserves the previous filename");

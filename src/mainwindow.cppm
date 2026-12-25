@@ -653,7 +653,9 @@ private:
       {
         QMessageBox::critical (
             this, QObject::tr ("Error opening file"),
-            QString (QObject::tr ("Cannot open file. "))
+            // The %1 marker is required: QString::arg() silently drops the
+            // argument when the string contains no place marker.
+            QString (QObject::tr ("Cannot open file. %1"))
                 .arg (QString::fromStdString (result.error ())));
       }
   }
@@ -797,7 +799,9 @@ private:
       {
         QMessageBox::critical (
             this, QObject::tr ("Error saving file"),
-            QString (QObject::tr ("Cannot save file. "))
+            // The %1 marker is required: QString::arg() silently drops the
+            // argument when the string contains no place marker.
+            QString (QObject::tr ("Cannot save file. %1"))
                 .arg (QString::fromStdString (retVal.error ())));
       }
   }
@@ -842,7 +846,9 @@ private:
       {
         QMessageBox::critical (
             this, QObject::tr ("Error saving file"),
-            QString (QObject::tr ("Cannot save file. "))
+            // The %1 marker is required: QString::arg() silently drops the
+            // argument when the string contains no place marker.
+            QString (QObject::tr ("Cannot save file. %1"))
                 .arg (QString::fromStdString (result.error ())));
       }
   }
