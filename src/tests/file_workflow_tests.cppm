@@ -19,7 +19,7 @@ Workouts::Workout makeFileWorkout ()
 {
   using namespace Workouts;
   Workout workout{ "File workflow", "Editor integration fixture." };
-  workout.setFtp (fileFtp);
+  Workouts::Workout::setFtp (fileFtp);
   workout.addInterval (Interval{
       Intensity{ IntensityPair{ fileLowIntensity, fileHighIntensity },
                  IntensityUnit::Watts },
@@ -96,17 +96,19 @@ export void registerFileWorkflowTests ()
               "current workout is loaded");
           const auto originalName{ fixture.workout ()->getName () };
           const auto originalCount{
-            fixture.workout ()->getIntervals ().size ()
+            fixture.workout ()->getIntervals ().size (),
           };
           const auto originalFileName{ fixture.fileName () };
 
-          const auto result{ withModalDialogResponder (
-              QDialogButtonBox::Ok,
-              [&fixture, &filePath]
-                {
-                  fixture.openFile (
-                      QString::fromStdString (filePath.string ()));
-                }) };
+          const auto result{
+            withModalDialogResponder (QDialogButtonBox::Ok,
+                                      [&fixture, &filePath]
+                                        {
+                                          fixture.openFile (
+                                              QString::fromStdString (
+                                                  filePath.string ()));
+                                        }),
+          };
           checks.checkTrue (result.dialogSeen && result.clicked
                                 && !result.failed,
                             "malformed-input error dialog is answered");
@@ -147,15 +149,18 @@ export void registerFileWorkflowTests ()
                           QString::fromStdString (savePath.string ()),
                           "successful save records the filename");
 
-          const auto invalidPath{ temporaryPath (directory,
-                                                 "workout.unsupported") };
-          const auto result{ withModalDialogResponder (
-              QDialogButtonBox::Ok,
-              [&fixture, &invalidPath]
-                {
-                  fixture.saveFileAs (
-                      QString::fromStdString (invalidPath.string ()));
-                }) };
+          const auto invalidPath{
+            temporaryPath (directory, "workout.unsupported"),
+          };
+          const auto result{
+            withModalDialogResponder (QDialogButtonBox::Ok,
+                                      [&fixture, &invalidPath]
+                                        {
+                                          fixture.saveFileAs (
+                                              QString::fromStdString (
+                                                  invalidPath.string ()));
+                                        }),
+          };
           checks.checkTrue (result.dialogSeen && result.clicked
                                 && !result.failed,
                             "save-failure error dialog is answered");
@@ -180,14 +185,17 @@ export void registerFileWorkflowTests ()
               fixture.loadWorkout (makeFileWorkout ()).has_value (),
               "workout is loaded before direct save");
           const auto filePath{ temporaryPath (directory, "existing.plan") };
-          const auto expectedName{ QString::fromStdString (
-              filePath.string ()) };
+          const auto expectedName{
+            QString::fromStdString (filePath.string ()),
+          };
           fixture.saveFileAs (expectedName);
           checks.checkEq (fixture.fileName (), expectedName,
                           "save-as establishes the direct-save filename");
 
-          const auto directResult{ withModalDialogResponder (
-              QDialogButtonBox::Ok, [&fixture] { fixture.save (); }) };
+          const auto directResult{
+            withModalDialogResponder (QDialogButtonBox::Ok,
+                                      [&fixture] { fixture.save (); }),
+          };
           checks.checkTrue (!directResult.dialogSeen && !directResult.failed,
                             "direct save succeeds without an error dialog");
           checks.checkTrue (std::filesystem::exists (filePath),
@@ -197,8 +205,10 @@ export void registerFileWorkflowTests ()
                               "direct-save fixture file can be replaced");
           checks.requireTrue (std::filesystem::create_directory (filePath),
                               "directory forces a direct-save failure");
-          const auto failureResult{ withModalDialogResponder (
-              QDialogButtonBox::Ok, [&fixture] { fixture.save (); }) };
+          const auto failureResult{
+            withModalDialogResponder (QDialogButtonBox::Ok,
+                                      [&fixture] { fixture.save (); }),
+          };
           checks.checkTrue (failureResult.dialogSeen && failureResult.clicked
                                 && !failureResult.failed,
                             "direct-save failure dialog is answered");

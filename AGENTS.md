@@ -15,6 +15,15 @@ Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. One ex
 - Modules: `mainwindow`, `workoutmodel`, `workoutview`, `workoutcommon`, `qobjectptr`, `Qt` (`src/qtadapter.cppm`), `signal`; test modules `testregistry` and `ui_tests`.
 - Tests reach into private members via `friend class` declarations in the module under test — `WorkoutViewTests` (in `workoutview`) and `MainWindowUITests` (in `mainwindow`). Test classes must keep these exact names.
 
+## Static analysis
+
+- The clang-tidy check set lives in `.clangd` (`clang-analyzer-*`, `cppcoreguidelines-*`, `performance-*`, `readability-*`, minus `readability-redundant-access-specifiers`; variable names must be at least 2 characters). There is no `.clang-tidy` file — keep `.clangd` as the single source of truth.
+- Run checks from the CLI against the build compilation database: `clang-tidy -p build <files>` (one invocation per file). `clangd --check` can crash on hover for module units (a CommentLexer bug), so clang-tidy is the reliable way to get diagnostics.
+- Conventions the checks enforce — follow them so the tree stays warning-free:
+  - No magic numbers: give every meaningful literal a named constant. In tests reuse `PowerValues`, `HeartRateValues` and `StatisticsValues` from `src/tests/ui_test_fixtures.cppm`; for test-local values add a constant to the anonymous-namespace constant block at the top of the file.
+  - `std::span::at()` only exists in C++26 — index spans with `Workouts::spanAt` (exported by WorkoutLib's `common` module; it carries the single justified NOLINT) rather than `operator[]` or new suppressions.
+  - Reach static members through a qualified call (`Workouts::Workout::setFtp(x)`), never through an instance (`workout->setFtp(x)`).
+
 ## External dependencies
 
 - `workoutlib` is a system-installed CMake package (`/usr/lib/cmake/workoutlib`), depends on GarminFit. Its source project lives in `../WorkoutLib` (its own `AGENTS.md` applies there) — change library behavior there, rebuild/install it, then pick it up here.

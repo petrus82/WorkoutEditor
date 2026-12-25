@@ -46,7 +46,7 @@ export Workouts::Workout makePowerWorkout ()
 {
   using namespace Workouts;
   Workout workout{ "Test workout", "Test notes." };
-  workout.setFtp (PowerValues::ftp);
+  Workouts::Workout::setFtp (PowerValues::ftp);
 
   Interval first{ Intensity{ IntensityPair{ PowerValues::absLower,
                                             PowerValues::absUpper },
@@ -96,7 +96,7 @@ export Workouts::Workout makeStatisticsWorkout ()
 {
   using namespace Workouts;
   Workout workout{ "Stats workout", "Statistics fixture." };
-  workout.setFtp (PowerValues::ftp);
+  Workouts::Workout::setFtp (PowerValues::ftp);
   workout.addInterval (
       Interval{ Intensity{ IntensityPair{ PowerValues::ftp, PowerValues::ftp },
                            IntensityUnit::Watts },
@@ -128,7 +128,7 @@ export class GlobalStateGuard
 public:
   GlobalStateGuard ()
       : m_ftp{ Workouts::TrainingData::instance ().getFtp () }, m_maxHeartRate{
-          Workouts::TrainingData::instance ().getMaxHeartRate ()
+          Workouts::TrainingData::instance ().getMaxHeartRate (),
         }
   {
   }

@@ -26,7 +26,7 @@ public:
   {
     // Relative intensity units need a usable capacity as soon as a new
     // workout is created.
-    m_workout->setFtp (defaultFtpWatts);
+    Workouts::Workout::setFtp (defaultFtpWatts);
     addMenues ();
     setWindowState (Qt::WindowMaximized);
     QWidget *center = getQtObjectPtr<QWidget> ();
@@ -153,7 +153,7 @@ public:
     m_ftpSpinBox = getQtObjectPtr<QSpinBox> ();
     m_ftpSpinBox->setSuffix (QObject::tr (" watts"));
     m_ftpSpinBox->setRange (ftpMinWatts, ftpMaxWatts);
-    m_ftpSpinBox->setValue (static_cast<int> (m_workout->getFtp ()));
+    m_ftpSpinBox->setValue (static_cast<int> (Workouts::Workout::getFtp ()));
     m_ftpSpinBox->setAlignment (Qt::AlignHCenter);
     m_ftpSpinBox->setStyleSheet (R"(
         margin-left: 8 px;
@@ -1178,10 +1178,10 @@ private:
       }
     if (m_intensityBasis == IntensityBasis::HeartRate)
       {
-        m_workout->setMaxHeartRate (static_cast<std::uint8_t> (value));
+        Workouts::Workout::setMaxHeartRate (static_cast<std::uint8_t> (value));
         // Heart-rate units become available (or unavailable) with the
         // max heart rate; rebuild the unit combo when that state flips.
-        const bool unitsAvailable{ m_workout->getMaxHeartRate () > 0 };
+        const bool unitsAvailable{ Workouts::Workout::getMaxHeartRate () > 0 };
         if (unitsAvailable != (m_intensityUnitBox->count () > 0))
           {
             populateIntensityUnitBox ();
@@ -1189,7 +1189,7 @@ private:
       }
     else
       {
-        m_workout->setFtp (static_cast<std::uint16_t> (value));
+        Workouts::Workout::setFtp (static_cast<std::uint16_t> (value));
       }
     refreshModelAndView ();
   }
@@ -1249,14 +1249,14 @@ private:
         m_ftpSpinBox->setSuffix (QObject::tr (" bpm"));
         m_ftpSpinBox->setRange (heartRateMinBpm, heartRateMaxBpm);
         m_ftpSpinBox->setValue (
-            static_cast<int> (m_workout->getMaxHeartRate ()));
+            static_cast<int> (Workouts::Workout::getMaxHeartRate ()));
       }
     else
       {
         m_capacityLabel->setText (QObject::tr ("FTP: "));
         m_ftpSpinBox->setSuffix (QObject::tr (" watts"));
         m_ftpSpinBox->setRange (ftpMinWatts, ftpMaxWatts);
-        m_ftpSpinBox->setValue (static_cast<int> (m_workout->getFtp ()));
+        m_ftpSpinBox->setValue (static_cast<int> (Workouts::Workout::getFtp ()));
       }
     m_rebindingCapacity = false;
   }
@@ -1287,7 +1287,7 @@ private:
             m_intensityUnitBox->findData (QVariant::fromValue (
                 std::to_underlying (Workouts::IntensityUnit::PercentFTP))));
       }
-    else if (m_workout->getMaxHeartRate () > 0)
+    else if (Workouts::Workout::getMaxHeartRate () > 0)
       {
         addUnit (Workouts::IntensityUnit::HeartRateBPM,
                  QObject::tr ("Heart Rate"));

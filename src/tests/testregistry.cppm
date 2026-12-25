@@ -265,8 +265,9 @@ Registry::parseFilters (const std::vector<std::string> &arguments)
 {
   std::vector<std::string> filters;
   bool positionalOnly{ false };
-  const std::size_t firstArgument{ arguments.empty () ? std::size_t{ 0 }
-                                                      : std::size_t{ 1 } };
+  const std::size_t firstArgument{
+    arguments.empty () ? std::size_t{ 0 } : std::size_t{ 1 },
+  };
   for (std::size_t index{ firstArgument }; index < arguments.size (); ++index)
     {
       const auto &argument{ arguments.at (index) };

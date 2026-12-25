@@ -42,8 +42,9 @@ export void registerRunnerTests ()
                                { throw std::runtime_error ("boom"); });
 
           std::string output;
-          const int status{ runWithOutput (localRegistry, { "UiTests" },
-                                           output) };
+          const int status{
+            runWithOutput (localRegistry, { "UiTests" }, output),
+          };
           checks.checkEq (status, 1, "failing tests produce a nonzero status");
           checks.checkTrue (output.contains ("[PASS] passing"),
                             "passing test is reported");
@@ -103,8 +104,9 @@ export void registerRunnerTests ()
                                });
 
           std::string output;
-          const int status{ runWithOutput (localRegistry, { "UiTests" },
-                                           output) };
+          const int status{
+            runWithOutput (localRegistry, { "UiTests" }, output),
+          };
           checks.checkEq (status, 1,
                           "fatal failures produce a nonzero status");
           checks.checkTrue (output.contains ("required condition"),
@@ -148,10 +150,12 @@ export void registerRunnerTests ()
                             "duplicate registration is rejected");
 
           std::string output;
-          int status{ runWithOutput (
-              localRegistry,
-              { "UiTests", "-platform", "alpha", "--filter", "beta" },
-              output) };
+          int status{
+            runWithOutput (
+                localRegistry,
+                { "UiTests", "-platform", "alpha", "--filter", "beta" },
+                output),
+          };
           checks.checkEq (status, 0, "explicit filter run succeeds");
           checks.checkTrue (output.contains ("[PASS] beta"),
                             "requested filter runs its test");

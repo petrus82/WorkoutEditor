@@ -82,6 +82,20 @@ const constexpr int heartRateCapacityMin{ 30 };
 const constexpr int heartRateCapacityMax{ 250 };
 const constexpr int maxHeartRateTarget{ 100 };
 
+// View-regression fixtures: the logical-segment workout's extra watt
+// bounds and durations, the hit-test click minutes, an out-of-range model
+// row and the null-workout click position.
+const constexpr int segmentSubHighWatts{ 300 };
+const constexpr int segmentRepeatedLowWatts{ 150 };
+const constexpr int segmentRepeatedHighWatts{ 250 };
+const constexpr int segmentMaxDuration{ 10 };
+const constexpr double parentHitMinute{ 0.5 };
+const constexpr double subHitMinute{ 1.25 };
+const constexpr double repeatedHitMinute{ 1.75 };
+const constexpr double beyondHitMinute{ 9.5 };
+const constexpr int invalidModelRow{ 99 };
+const constexpr int nullWorkoutClick{ 100 };
+
 // ---- Helpers ----
 
 void selectRow (QTreeView &view, const QModelIndex &index)
@@ -214,8 +228,9 @@ export void registerUiTests ()
           std::size_t row{ 0 };
           for (const auto &interval : intervals)
             {
-              const auto index{ intervalIndex (model,
-                                               static_cast<int> (row)) };
+              const auto index{
+                intervalIndex (model, static_cast<int> (row)),
+              };
               auto *item{ model.itemFromIndex (index) };
               checks.requireTrue (item != nullptr, "item exists");
               checks.checkTrue (
@@ -300,8 +315,9 @@ export void registerUiTests ()
                     auto workout{ makePowerWorkout () };
                     WorkoutModel model{ &workout, Colors::zoneColors };
 
-                    const auto repeatIndex{ model.index (
-                        0, 0, intervalIndex (model, 1)) };
+                    const auto repeatIndex{
+                      model.index (0, 0, intervalIndex (model, 1)),
+                    };
                     auto *repeatItem{ model.itemFromIndex (repeatIndex) };
                     checks.requireTrue (repeatItem != nullptr,
                                         "repeat item exists");
@@ -347,12 +363,15 @@ export void registerUiTests ()
                 {
                     ExpectedTreeNode{
                         QString{ "Interval 1" },
-                        { ExpectedTreeNode{ QString{ "Interval 1" }, {} } } },
+                        { ExpectedTreeNode{ QString{ "Interval 1" }, {} } },
+                    },
                     ExpectedTreeNode{
                         QString{ "Interval 2" },
-                        { ExpectedTreeNode{ QString{ "Repeat 3x" }, {} } } },
+                        { ExpectedTreeNode{ QString{ "Repeat 3x" }, {} } },
+                    },
                     ExpectedTreeNode{ QString{ "Interval 3" }, {} },
-                } },
+                },
+            },
           };
           checkTree (model, QModelIndex{}, expected, checks);
         });
@@ -421,12 +440,16 @@ export void registerUiTests ()
           constexpr double right{ 790.0 };
           constexpr double top{ 100.0 };
           constexpr double bottom{ 550.0 };
-          checks.checkTrue (nearlyEqual (view.getX (plotMaxDuration / 2.0),
-                                         (left + right) / 2.0),
-                            "interior x mapping uses independent geometry");
-          checks.checkTrue (nearlyEqual (view.getY (plotMaxPower / 2.0),
-                                         (top + bottom) / 2.0),
-                            "interior y mapping uses independent geometry");
+          // Midpoints are found by halving a range with this divisor.
+          constexpr double midpointDivisor{ 2.0 };
+          checks.checkTrue (
+              nearlyEqual (view.getX (plotMaxDuration / midpointDivisor),
+                           (left + right) / midpointDivisor),
+              "interior x mapping uses independent geometry");
+          checks.checkTrue (
+              nearlyEqual (view.getY (plotMaxPower / midpointDivisor),
+                           (top + bottom) / midpointDivisor),
+              "interior y mapping uses independent geometry");
         });
 
   registry.add ("view.setterClamping",
@@ -513,8 +536,7 @@ export void registerUiTests ()
               = initialFtp == ftpLowTarget ? ftpHighTarget : ftpLowTarget;
           ftpSpin->setValue (targetFtp);
 
-          checks.checkEq (static_cast<int> (
-                              MainWindowUITests::workout (window)->getFtp ()),
+          checks.checkEq (static_cast<int> (Workouts::Workout::getFtp ()),
                           targetFtp, "workout FTP updated");
           checks.checkEq (ftpSpin->value (), targetFtp,
                           "spinbox shows the new FTP");
@@ -950,26 +972,33 @@ export void registerUiTests ()
           GlobalStateGuard globalStateGuard;
           using namespace Workouts;
           Workout workout{ "View regression", "Logical segment geometry." };
-          workout.setFtp (200);
+          Workouts::Workout::setFtp (PowerValues::ftp);
 
-          Interval parent{ Intensity{ IntensityPair{ 100, 200 },
+          Interval parent{ Intensity{ IntensityPair{ PowerValues::absLower,
+                                                     PowerValues::absUpper },
                                       IntensityUnit::Watts },
-                           std::chrono::seconds{ 60 } };
+                           std::chrono::seconds{
+                               PowerValues::intervalOneSeconds } };
           parent.addSubInterval (Interval{
-              Intensity{ IntensityPair{ 200, 300 }, IntensityUnit::Watts },
-              std::chrono::seconds{ 30 } });
+              Intensity{
+                  IntensityPair{ PowerValues::absUpper, segmentSubHighWatts },
+                  IntensityUnit::Watts },
+              std::chrono::seconds{ PowerValues::intervalOneSubSeconds } });
           workout.addInterval (std::move (parent));
 
-          Interval repeated{ Intensity{ IntensityPair{ 150, 250 },
-                                        IntensityUnit::Watts },
-                             std::chrono::seconds{ 45 } };
+          Interval repeated{
+            Intensity{ IntensityPair{ segmentRepeatedLowWatts,
+                                      segmentRepeatedHighWatts },
+                       IntensityUnit::Watts },
+            std::chrono::seconds{ PowerValues::intervalTwoSeconds }
+          };
           repeated.addRepeat (Repeat{ .begin = -1, .end = -1, .times = 3 });
           workout.addInterval (std::move (repeated));
 
           WorkoutView view{ &workout, nullptr };
-          view.resize (800, 600);
-          view.setMaxPower (300);
-          view.setMaxDuration (10);
+          view.resize (testViewWidth, testViewHeight);
+          view.setMaxPower (plotMaxPower);
+          view.setMaxDuration (segmentMaxDuration);
           view.show ();
           QImage image{ view.size (), QImage::Format_ARGB32 };
           image.fill (Qt::white);
@@ -986,7 +1015,7 @@ export void registerUiTests ()
           const auto intervals{ workout.getIntervals () };
           checks.requireEq (intervals.size (), std::size_t{ 2 },
                             "two top-level intervals");
-          checks.requireEq (intervals[0].getSubIntervals ().size (),
+          checks.requireEq (spanAt (intervals, 0).getSubIntervals ().size (),
                             std::size_t{ 1 }, "one direct sub-interval");
 
           const auto click = [&view] (double minute, double watts)
@@ -999,32 +1028,39 @@ export void registerUiTests ()
               constexpr double bottom{ 550.0 };
               constexpr double maximumMinutes{ 10.0 };
               constexpr double maximumWatts{ 300.0 };
-              const double x{ left
-                              + (right - left) * minute / maximumMinutes };
-              const double y{ bottom - (bottom - top) * watts / maximumWatts };
-              QMouseEvent event{ QEvent::MouseButtonPress, QPointF{ x, y },
-                                 QPointF{ x, y },          Qt::LeftButton,
-                                 Qt::LeftButton,           Qt::NoModifier };
+              const double pointX{
+                left + ((right - left) * minute / maximumMinutes),
+              };
+              const double pointY{
+                bottom - ((bottom - top) * watts / maximumWatts),
+              };
+              QMouseEvent event{ QEvent::MouseButtonPress,
+                                 QPointF{ pointX, pointY },
+                                 QPointF{ pointX, pointY },
+                                 Qt::LeftButton,
+                                 Qt::LeftButton,
+                                 Qt::NoModifier };
               QApplication::sendEvent (&view, &event);
             };
 
-          click (0.5, 100);
-          checks.checkTrue (receiver.selected == &intervals[0],
+          click (parentHitMinute, PowerValues::absLower);
+          checks.checkTrue (receiver.selected == intervals.data (),
                             "parent interval is hit at its interior");
-          click (1.25, 200);
-          checks.checkTrue (receiver.selected
-                                == &intervals[0].getSubIntervals ()[0],
-                            "sub-interval is hit at its interior");
-          click (1.75, 150);
-          checks.checkTrue (receiver.selected == &intervals[1],
+          click (subHitMinute, PowerValues::absUpper);
+          checks.checkTrue (
+              receiver.selected
+                  == spanAt (intervals, 0).getSubIntervals ().data (),
+              "sub-interval is hit at its interior");
+          click (repeatedHitMinute, segmentRepeatedLowWatts);
+          checks.checkTrue (receiver.selected == &spanAt (intervals, 1),
                             "repeated interval is hit in its first block");
-          click (9.5, 150);
+          click (beyondHitMinute, segmentRepeatedLowWatts);
           checks.checkTrue (receiver.selected == nullptr,
                             "click beyond the logical duration misses");
-          click (0.5, 100);
-          checks.checkTrue (receiver.selected == &intervals[0],
+          click (parentHitMinute, PowerValues::absLower);
+          checks.checkTrue (receiver.selected == intervals.data (),
                             "parent can be selected before toggling");
-          click (0.5, 100);
+          click (parentHitMinute, PowerValues::absLower);
           checks.checkTrue (receiver.selected == nullptr,
                             "clicking the selected interval toggles it off");
         });
@@ -1036,18 +1072,20 @@ export void registerUiTests ()
           GlobalStateGuard globalStateGuard;
           using namespace Workouts;
           Workout workout{ "Selection regression", "Duplicate intervals." };
-          workout.setFtp (200);
+          Workouts::Workout::setFtp (PowerValues::ftp);
           for (int index{ 0 }; index < 2; ++index)
             {
               static_cast<void> (index);
               workout.addInterval (Interval{
-                  Intensity{ IntensityPair{ 100, 200 }, IntensityUnit::Watts },
-                  std::chrono::seconds{ 60 } });
+                  Intensity{ IntensityPair{ PowerValues::absLower,
+                                            PowerValues::absUpper },
+                             IntensityUnit::Watts },
+                  std::chrono::seconds{ PowerValues::intervalOneSeconds } });
             }
 
           WorkoutView view{ &workout, nullptr };
-          view.resize (800, 600);
-          view.setMaxPower (300);
+          view.resize (testViewWidth, testViewHeight);
+          view.setMaxPower (plotMaxPower);
           view.setMaxDuration (2);
           view.show ();
           const auto intervals{ workout.getIntervals () };
@@ -1058,20 +1096,25 @@ export void registerUiTests ()
           constexpr double right{ 790.0 };
           constexpr double top{ 100.0 };
           constexpr double bottom{ 550.0 };
-          const double x{ left + (right - left) * 1.5 / 10.0 };
-          const double y{ bottom - (bottom - top) * 100.0 / 300.0 };
-          QMouseEvent event{ QEvent::MouseButtonPress, QPointF{ x, y },
-                             QPointF{ x, y },          Qt::LeftButton,
-                             Qt::LeftButton,           Qt::NoModifier };
+          const double pointX{ left + ((right - left) * 1.5 / 10.0) };
+          const double pointY{ bottom - ((bottom - top) * 100.0 / 300.0) };
+          QMouseEvent event{ QEvent::MouseButtonPress,
+                             QPointF{ pointX, pointY },
+                             QPointF{ pointX, pointY },
+                             Qt::LeftButton,
+                             Qt::LeftButton,
+                             Qt::NoModifier };
           QApplication::sendEvent (&view, &event);
           checks.checkTrue (WorkoutViewTests::selectedInterval (view)
-                                == &intervals[1],
+                                == &spanAt (intervals, 1),
                             "selection uses the clicked interval identity");
 
           Workout replacement{ "Replacement", "Different workout." };
           replacement.addInterval (Interval{
-              Intensity{ IntensityPair{ 100, 200 }, IntensityUnit::Watts },
-              std::chrono::seconds{ 60 } });
+              Intensity{ IntensityPair{ PowerValues::absLower,
+                                        PowerValues::absUpper },
+                         IntensityUnit::Watts },
+              std::chrono::seconds{ PowerValues::intervalOneSeconds } });
           view.reload (&replacement);
           checks.checkTrue (
               WorkoutViewTests::selectedInterval (view) == nullptr,
@@ -1108,8 +1151,9 @@ export void registerUiTests ()
           checks.checkTrue (model.itemForInterval (subInterval.value ())
                                 == model.itemFromIndex (subIndex),
                             "nested reverse lookup finds the exact item");
-          checks.checkTrue (model.getInterval (model.index (99, 0)) == nullptr,
-                            "invalid model path yields no interval");
+          checks.checkTrue (
+              model.getInterval (model.index (invalidModelRow, 0)) == nullptr,
+              "invalid model path yields no interval");
 
           QStandardItem missingMetadata;
           checks.checkTrue (WorkoutModel::pathOf (&missingMetadata).empty (),
@@ -1133,13 +1177,16 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           WorkoutView view{ nullptr, nullptr };
-          view.resize (800, 600);
+          view.resize (testViewWidth, testViewHeight);
           QImage image{ view.size (), QImage::Format_ARGB32 };
           image.fill (Qt::white);
           view.render (&image);
-          QMouseEvent event{ QEvent::MouseButtonPress, QPointF{ 100, 100 },
-                             QPointF{ 100, 100 },      Qt::LeftButton,
-                             Qt::LeftButton,           Qt::NoModifier };
+          QMouseEvent event{ QEvent::MouseButtonPress,
+                             QPointF{ nullWorkoutClick, nullWorkoutClick },
+                             QPointF{ nullWorkoutClick, nullWorkoutClick },
+                             Qt::LeftButton,
+                             Qt::LeftButton,
+                             Qt::NoModifier };
           QApplication::sendEvent (&view, &event);
           checks.checkTrue (WorkoutViewTests::selectedPath (view).empty (),
                             "null workout cannot produce a selection");
@@ -1164,10 +1211,12 @@ export void registerUiTests ()
           selectRow (*tree, intervalIndex (*model, 0));
 
           auto *unitBox{ MainWindowUITests::intensityUnitBox (window) };
-          const int wattsIndex{ intensityUnitIndex (
-              *unitBox, Workouts::IntensityUnit::Watts) };
-          const int percentIndex{ intensityUnitIndex (
-              *unitBox, Workouts::IntensityUnit::PercentFTP) };
+          const int wattsIndex{
+            intensityUnitIndex (*unitBox, Workouts::IntensityUnit::Watts),
+          };
+          const int percentIndex{
+            intensityUnitIndex (*unitBox, Workouts::IntensityUnit::PercentFTP),
+          };
           checks.requireTrue (wattsIndex >= 0 && percentIndex >= 0,
                               "watts and percent-FTP unit items exist");
           // Percent FTP is the default unit, so switching to it alone is a
@@ -1182,16 +1231,20 @@ export void registerUiTests ()
                               "selected interval remains available");
           const auto convertedIntensity{ selected.value ()->getIntensity () };
           checks.checkEq (convertedIntensity.getTarget (Workouts::Level::Low),
-                          50, "low target converts to percent FTP");
+                          PowerValues::relLower,
+                          "low target converts to percent FTP");
           checks.checkEq (convertedIntensity.getTarget (Workouts::Level::High),
-                          100, "high target is preserved during conversion");
+                          PowerValues::relUpper,
+                          "high target is preserved during conversion");
 
-          MainWindowUITests::intensityValue (window)->setValue (60);
+          MainWindowUITests::intensityValue (window)->setValue (
+              editedPercentFtp);
           const auto editedIntensity{ selected.value ()->getIntensity () };
-          checks.checkEq (editedIntensity.getTarget (Workouts::Level::Low), 60,
-                          "edit updates the low target");
+          checks.checkEq (editedIntensity.getTarget (Workouts::Level::Low),
+                          editedPercentFtp, "edit updates the low target");
           checks.checkEq (editedIntensity.getTarget (Workouts::Level::High),
-                          100, "edit preserves the high target");
+                          PowerValues::relUpper,
+                          "edit preserves the high target");
         });
 
   registry.add (
@@ -1218,14 +1271,16 @@ export void registerUiTests ()
         {
           using namespace Workouts;
           Workout workout{ "Structural selection", "Edit and repaint." };
-          workout.setFtp (200);
+          Workouts::Workout::setFtp (PowerValues::ftp);
           workout.addInterval (Interval{
-              Intensity{ IntensityPair{ 100, 200 }, IntensityUnit::Watts },
-              std::chrono::seconds{ 60 } });
+              Intensity{ IntensityPair{ PowerValues::absLower,
+                                        PowerValues::absUpper },
+                         IntensityUnit::Watts },
+              std::chrono::seconds{ PowerValues::intervalOneSeconds } });
           WorkoutView view{ &workout, nullptr };
-          view.resize (800, 600);
-          view.setMaxPower (300);
-          view.setMaxDuration (10);
+          view.resize (testViewWidth, testViewHeight);
+          view.setMaxPower (plotMaxPower);
+          view.setMaxDuration (segmentMaxDuration);
           view.show ();
 
           const auto paint = [&view]
@@ -1238,31 +1293,38 @@ export void registerUiTests ()
           constexpr double right{ 790.0 };
           constexpr double top{ 100.0 };
           constexpr double bottom{ 550.0 };
-          const double x{ left + (right - left) * 0.5 / 10.0 };
-          const double y{ bottom - (bottom - top) * 100.0 / 300.0 };
-          QMouseEvent event{ QEvent::MouseButtonPress, QPointF{ x, y },
-                             QPointF{ x, y },          Qt::LeftButton,
-                             Qt::LeftButton,           Qt::NoModifier };
+          const double pointX{ left + ((right - left) * 0.5 / 10.0) };
+          const double pointY{ bottom - ((bottom - top) * 100.0 / 300.0) };
+          QMouseEvent event{ QEvent::MouseButtonPress,
+                             QPointF{ pointX, pointY },
+                             QPointF{ pointX, pointY },
+                             Qt::LeftButton,
+                             Qt::LeftButton,
+                             Qt::NoModifier };
           QApplication::sendEvent (&view, &event);
           checks.checkEq (WorkoutViewTests::selectedPath (view),
                           (std::vector<std::size_t>{ 0 }),
                           "parent interval is selected before editing");
 
-          const auto target{ workout.intervalAt (
-              std::vector<std::size_t>{ 0 }) };
+          const auto target{
+            workout.intervalAt (std::vector<std::size_t>{ 0 }),
+          };
           checks.requireTrue (target.has_value (),
                               "selected parent remains available");
           target.value ()->addSubInterval (Interval{
-              Intensity{ IntensityPair{ 110, 210 }, IntensityUnit::Watts },
-              std::chrono::seconds{ 30 } });
+              Intensity{ IntensityPair{ PowerValues::subAbsLower,
+                                        PowerValues::subAbsUpper },
+                         IntensityUnit::Watts },
+              std::chrono::seconds{ PowerValues::intervalOneSubSeconds } });
           view.reload (&workout);
           paint ();
           checks.checkEq (WorkoutViewTests::selectedPath (view),
                           (std::vector<std::size_t>{ 0 }),
                           "add preserves a valid selection path");
 
-          const auto removeTarget{ workout.intervalAt (
-              std::vector<std::size_t>{ 0 }) };
+          const auto removeTarget{
+            workout.intervalAt (std::vector<std::size_t>{ 0 }),
+          };
           checks.requireTrue (removeTarget.has_value (),
                               "parent remains available for removal");
           auto first{ Intervals::iterator{ removeTarget.value () } };
@@ -1286,7 +1348,7 @@ namespace
 void checkIntensitySpinboxClearAndRetype (testing::FailureCollector &checks)
 {
   MainWindowFixture fixture;
-  checks.checkEq (fixture.workout ()->getFtp (), expectedDefaultFtpWatts,
+  checks.checkEq (Workouts::Workout::getFtp (), expectedDefaultFtpWatts,
                   "new workout defaults to 200 W FTP");
   checks.checkEq (fixture.capacitySpinBox ()->value (),
                   expectedDefaultFtpWatts, "FTP spinbox shows the default");
@@ -1639,8 +1701,8 @@ void registerWorkoutUnitTests ()
           auto *workout{ MainWindowUITests::workout (window) };
 
           // Explicit global state: no max heart rate is set.
-          workout->setMaxHeartRate (0);
-          const auto ftpBefore{ workout->getFtp () };
+          Workouts::Workout::setMaxHeartRate (0);
+          const auto ftpBefore{ Workouts::Workout::getFtp () };
 
           // Power basis (default): power units only, capacity is FTP.
           checks.checkEq (typeBox->currentIndex (), 0,
@@ -1669,21 +1731,22 @@ void registerWorkoutUnitTests ()
                             "capacity suffix is bpm");
           checks.checkTrue (capacityLabel->text ().contains ("HR"),
                             "capacity label names max heart rate");
-          checks.checkEq (workout->getMaxHeartRate (), 0,
+          checks.checkEq (Workouts::Workout::getMaxHeartRate (), 0,
                           "rebinding does not write the max heart rate");
-          checks.checkEq (workout->getFtp (), ftpBefore,
+          checks.checkEq (Workouts::Workout::getFtp (), ftpBefore,
                           "FTP untouched in heart rate mode");
 
           // Setting the spinbox now writes the max heart rate and unlocks
           // the HR units.
           capacitySpin->setValue (maxHeartRateTarget);
-          checks.checkEq (workout->getMaxHeartRate (), maxHeartRateTarget,
+          checks.checkEq (Workouts::Workout::getMaxHeartRate (),
+                          maxHeartRateTarget,
                           "spinbox writes the max heart rate");
           checks.checkEq (intensityBox->count (), heartRateUnitCount,
                           "HR units available once max HR is set");
           checks.checkTrue (intensityBox->itemData (0).isValid (),
                             "HR unit items carry data");
-          checks.checkEq (workout->getFtp (), ftpBefore,
+          checks.checkEq (Workouts::Workout::getFtp (), ftpBefore,
                           "FTP still untouched");
         });
 
@@ -1701,8 +1764,7 @@ void registerWorkoutUnitTests ()
 
           // Heart-rate basis on the empty workout (no confirmation dialog);
           // setting the global max heart rate unlocks the HR units.
-          MainWindowUITests::workout (window)->setMaxHeartRate (
-              HeartRateValues::maxHR);
+          Workouts::Workout::setMaxHeartRate (HeartRateValues::maxHR);
           typeBox->setCurrentIndex (1);
           checks.checkEq (intensityBox->count (), heartRateUnitCount,
                           "HR units offered once max heart rate is set");

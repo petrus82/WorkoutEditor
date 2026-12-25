@@ -22,14 +22,14 @@ export void registerFixtureTests ()
       [] (testing::FailureCollector &checks)
         {
           const auto originalFtp{
-            Workouts::TrainingData::instance ().getFtp ()
+            Workouts::TrainingData::instance ().getFtp (),
           };
           const auto originalMaxHeartRate
               = Workouts::TrainingData::instance ().getMaxHeartRate ();
           {
             MainWindowFixture fixture;
-            fixture.workout ()->setFtp (changedFtp);
-            fixture.workout ()->setMaxHeartRate (changedMaxHeartRate);
+            Workouts::Workout::setFtp (changedFtp);
+            Workouts::Workout::setMaxHeartRate (changedMaxHeartRate);
             checks.checkEq (Workouts::TrainingData::instance ().getFtp (),
                             changedFtp, "fixture can change FTP");
             checks.checkEq (
