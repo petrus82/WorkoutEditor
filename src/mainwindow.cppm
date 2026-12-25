@@ -90,6 +90,8 @@ public:
         QIcon (QIcon::fromTheme (QIcon::ThemeIcon::ApplicationExit)), "&Quit",
         m_menu);
     quitAction->setObjectName ("quitAction");
+    QObject::connect (quitAction, &QAction::triggered, this,
+                      &MainWindowUI::close);
 
     // Editing actions: the top-level interval add/remove pair lives in the
     // toolbar. Remove is disabled until a top-level interval is selected.
