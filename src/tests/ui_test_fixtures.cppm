@@ -120,6 +120,24 @@ export bool selectRepeatBoundary (QComboBox &box, int anchorIndex)
   return true;
 }
 
+// Selects the repeat-list row at the given row index; the row order
+// matches the workout's repeat order.
+export bool selectRepeatRow (QListView &list, int rowIndex)
+{
+  if (list.model () == nullptr || list.selectionModel () == nullptr)
+    {
+      return false;
+    }
+  const auto index{ list.model ()->index (rowIndex, 0) };
+  if (!index.isValid ())
+    {
+      return false;
+    }
+  list.selectionModel ()->select (index, QItemSelectionModel::ClearAndSelect
+                                             | QItemSelectionModel::Rows);
+  return true;
+}
+
 export bool nearlyEqual (double left, double right)
 { return std::abs (left - right) < comparisonTolerance; }
 

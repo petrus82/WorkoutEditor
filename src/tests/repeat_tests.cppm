@@ -22,6 +22,13 @@ constexpr int firstSubIntervalIndex{ 0 };
 constexpr unsigned int repeatTimesDouble{ 2 };
 constexpr unsigned int repeatTimesSingle{ 1 };
 
+// Times of the second listed repeat in the widget-mirroring fixture.
+constexpr unsigned int repeatTimesFive{ 5 };
+
+// Repeat-list rows addressed by the selection tests.
+constexpr int firstRepeatRow{ 0 };
+constexpr int secondRepeatRow{ 1 };
+
 // Expected sequence lengths (Interval::count() returns ptrdiff_t).
 constexpr std::ptrdiff_t expectedSequenceLength{ 4 };
 constexpr std::ptrdiff_t expectedSingleSequenceLength{ 1 };
@@ -75,6 +82,35 @@ Workouts::Workout makeRepeatedParentWorkout ()
                                           PowerValues::subAbsUpper },
                            IntensityUnit::Watts },
                 std::chrono::seconds{ PowerValues::intervalOneSubSeconds } });
+  workout.addInterval (std::move (parent));
+  return workout;
+}
+
+// Parent (60 s) with one sub-interval (30 s) and two distinct repeats:
+// parent..sub-interval at 2x, then sub-interval..sub-interval at 5x.
+Workouts::Workout makeTwoRepeatWorkout ()
+{
+  Workout workout{ "Repeat list", "Two selectable repeats." };
+  Workout::setFtp (PowerValues::ftp);
+  Interval parent{ Intensity{ IntensityPair{ PowerValues::absLower,
+                                             PowerValues::absUpper },
+                              IntensityUnit::Watts },
+                   std::chrono::seconds{ PowerValues::intervalOneSeconds } };
+  parent.addSubInterval (
+      Interval{ Intensity{ IntensityPair{ PowerValues::subAbsLower,
+                                          PowerValues::subAbsUpper },
+                           IntensityUnit::Watts },
+                std::chrono::seconds{ PowerValues::intervalOneSubSeconds } });
+  parent.addRepeat (Repeat{
+      .begin = parentRepeatIndex,
+      .end = firstSubIntervalIndex,
+      .times = repeatTimesDouble,
+  });
+  parent.addRepeat (Repeat{
+      .begin = firstSubIntervalIndex,
+      .end = firstSubIntervalIndex,
+      .times = repeatTimesFive,
+  });
   workout.addInterval (std::move (parent));
   return workout;
 }
@@ -421,6 +457,72 @@ export void registerRepeatTests ()
               QStringLiteral ("Repeat 2x"), "repeat list text");
         });
 
+  // Clicking a repeat row mirrors the repeat's boundaries and times into
+  // the Begin/End/Times widgets.
+  registry.add (
+      "repeat.listSelectionUpdatesWidgets",
+      [] (testing::FailureCollector &checks)
+        {
+          MainWindowFixture fixture;
+          checks.requireTrue (
+              fixture.loadWorkout (makeTwoRepeatWorkout ()).has_value (),
+              "workout loaded");
+          auto *beginBox{ fixture.repeatBegin () };
+          auto *endBox{ fixture.repeatEnd () };
+          auto *timesSpin{ fixture.repeatTimes () };
+          auto *repeatList{ fixture.repeatList () };
+          auto *removeButton{ fixture.removeRepeatButton () };
+          checks.requireTrue (
+              beginBox != nullptr && endBox != nullptr && timesSpin != nullptr
+                  && repeatList != nullptr && removeButton != nullptr,
+              "repeat panel widgets exist");
+          checks.requireTrue (fixture.selectInterval ({ 0 }),
+                              "interval 0 selected");
+
+          // A fresh interval selection offers the default anchors and times.
+          checks.checkEq (beginBox->currentData ().toInt (), parentRepeatIndex,
+                          "begin defaults to the parent anchor");
+          checks.checkEq (endBox->currentData ().toInt (), parentRepeatIndex,
+                          "end defaults to the parent anchor");
+          checks.checkEq (timesSpin->value (),
+                          static_cast<int> (repeatTimesSingle),
+                          "times defaults to one");
+
+          auto *listModel{ repeatList->model () };
+          checks.requireTrue (listModel != nullptr,
+                              "repeat list model exists");
+          checks.checkEq (listModel->rowCount (), 2, "both repeats listed");
+          checks.checkTrue (!removeButton->isEnabled (),
+                            "remove disabled without a selection");
+
+          // Selecting the first row mirrors parent..sub-interval at 2x.
+          checks.requireTrue (selectRepeatRow (*repeatList, firstRepeatRow),
+                              "first repeat row selected");
+          checks.checkEq (beginBox->currentData ().toInt (), parentRepeatIndex,
+                          "begin mirrors the selected repeat");
+          checks.checkEq (endBox->currentData ().toInt (),
+                          firstSubIntervalIndex,
+                          "end mirrors the selected repeat");
+          checks.checkEq (timesSpin->value (),
+                          static_cast<int> (repeatTimesDouble),
+                          "times mirrors the selected repeat");
+          checks.checkTrue (removeButton->isEnabled (),
+                            "remove enabled with a selection");
+
+          // Selecting the second row mirrors sub-interval..sub-interval at 5x.
+          checks.requireTrue (selectRepeatRow (*repeatList, secondRepeatRow),
+                              "second repeat row selected");
+          checks.checkEq (beginBox->currentData ().toInt (),
+                          firstSubIntervalIndex,
+                          "begin mirrors the second repeat");
+          checks.checkEq (endBox->currentData ().toInt (),
+                          firstSubIntervalIndex,
+                          "end mirrors the second repeat");
+          checks.checkEq (timesSpin->value (),
+                          static_cast<int> (repeatTimesFive),
+                          "times mirrors the second repeat");
+        });
+
   // Removing a selected repeat from the list removes it from the workout.
   registry.add (
       "repeat.removeRepeat",
@@ -442,9 +544,8 @@ export void registerRepeatTests ()
           checks.checkTrue (!removeButton->isEnabled (),
                             "remove disabled without a selection");
 
-          repeatList->selectionModel ()->select (
-              listModel->index (0, 0),
-              QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+          checks.requireTrue (selectRepeatRow (*repeatList, firstRepeatRow),
+                              "repeat row selected");
           checks.checkTrue (removeButton->isEnabled (),
                             "remove enabled with a selection");
 

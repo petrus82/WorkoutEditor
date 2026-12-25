@@ -595,11 +595,12 @@ public:
     m_repeatListModel = getQtObjectPtr<QStandardItemModel> (m_repeatList);
     m_repeatList->setModel (m_repeatListModel);
     repeatLayout->addWidget (m_repeatList, 2, 0, 1, 2);
-    // The Remove button follows the repeat list selection; the state
-    // handler takes no arguments, so the selection payload is dropped.
+    // The repeat list selection drives both the Remove button state and the
+    // Begin/End/Times widgets; the handlers take no arguments, so the
+    // selection payload is dropped.
     QObject::connect (m_repeatList->selectionModel (),
                       &QItemSelectionModel::selectionChanged, this,
-                      &MainWindowUI::updateButtonStates);
+                      &MainWindowUI::onRepeatListSelectionChanged);
     intervalLayout->addWidget (repeatGroup);
 
     // Keep sections at the top instead of stretching them vertically.
@@ -1164,6 +1165,45 @@ private:
     m_removeRepeatButton->setEnabled (isInterval && hasRepeatSelection ());
   }
 
+  // Mirrors the repeat selected in the list into the panel: the boundary
+  // combos select the item carrying the repeat's anchor and the times
+  // spinbox shows the repeat count. The list rows follow the workout's
+  // repeat order, so the selected row is the repeat's index.
+  void onRepeatListSelectionChanged ()
+  {
+    const auto selected{ selectedInterval () };
+    if (selected && hasRepeatSelection ())
+      {
+        const auto *selection{ m_repeatList->selectionModel () };
+        const auto indexes{ selection->selectedIndexes () };
+        const auto row{ indexes.first ().row () };
+        const auto rowIndex{ static_cast<std::size_t> (row) };
+        const auto &repeats{ (*selected)->getRepeats () };
+        if (rowIndex < repeats.size ())
+          {
+            applyRepeatToControls (repeats.at (rowIndex));
+          }
+      }
+    updateButtonStates ();
+  }
+
+  // Selects the combo item carrying the repeat's boundary anchor. An anchor
+  // missing from the combos (a sub-interval removed after the repeat was
+  // stored) falls back to the parent, which is always offered first.
+  static void selectRepeatAnchor (QComboBox &box, std::ptrdiff_t anchor)
+  {
+    const int row{ box.findData (static_cast<int> (anchor)) };
+    box.setCurrentIndex (row >= 0 ? row : firstBoundaryComboRow);
+  }
+
+  // Writes a stored repeat's boundaries and times into the panel widgets.
+  void applyRepeatToControls (const Workouts::Repeat &repeat)
+  {
+    selectRepeatAnchor (*m_repeatBegin, repeat.begin);
+    selectRepeatAnchor (*m_repeatEnd, repeat.end);
+    m_repeatTimes->setValue (static_cast<int> (repeat.times));
+  }
+
   // --- Mutation actions (writes go through the workoutlib public API) ---
 
   // --- Workout-wide unit and basis handling ---
@@ -1256,7 +1296,8 @@ private:
         m_capacityLabel->setText (QObject::tr ("FTP: "));
         m_ftpSpinBox->setSuffix (QObject::tr (" watts"));
         m_ftpSpinBox->setRange (ftpMinWatts, ftpMaxWatts);
-        m_ftpSpinBox->setValue (static_cast<int> (Workouts::Workout::getFtp ()));
+        m_ftpSpinBox->setValue (
+            static_cast<int> (Workouts::Workout::getFtp ()));
       }
     m_rebindingCapacity = false;
   }
@@ -1780,6 +1821,9 @@ private:
   // PARENT_INDEX); sub-intervals are anchored by 0-based indices.
   static constexpr int parentRepeatIndex{ -1 };
   static constexpr int defaultRepeatTimes{ 1 };
+  // Row of the parent item in the boundary combos: it is added first, so
+  // it serves as the fallback when a stored anchor matches no item.
+  static constexpr int firstBoundaryComboRow{ 0 };
   const QFont titleFont{ "Adwaita sans", 14, QFont::DemiBold };
 
   QFont title;
