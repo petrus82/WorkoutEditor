@@ -29,6 +29,10 @@ set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
+# Export the compilation database (build/compile_commands.json) so clangd
+# and the clang-tidy CLI find the build.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/WorkoutLib/CMakeLists.txt")
   add_subdirectory(external/WorkoutLib)
