@@ -7,12 +7,23 @@ import workoutmodel;
 import workoutview;
 import workoutcommon;
 import workoutlib;
+import color;
 import interval;
 
 namespace
 {
 constexpr double comparisonTolerance{ 1e-9 };
 constexpr int modalWatchdogIntervalMs{ 2000 };
+
+// The INI file name the zone-color fixture sandbox uses.
+const QLatin1StringView zoneColorIniFileName{ "/zone_colors.ini" };
+
+QString zoneColorIniPath (const QTemporaryDir &tempDir)
+{
+  QString filePath{ tempDir.path () };
+  filePath += zoneColorIniFileName;
+  return filePath;
+}
 }
 
 export struct PowerValues
@@ -197,6 +208,27 @@ public:
 
 private:
   QTemporaryDir m_tempDir;
+};
+
+/**
+ * @brief Throwaway zone-color storage for tests outside the settings sandbox.
+ *
+ * Backs a ZoneColors with a temporary INI file, so tests constructing models
+ * or views directly never read or write the user's real configuration.
+ */
+export class ZoneColorsFixture
+{
+public:
+  ZoneColorsFixture () = default;
+
+  ZoneColors &zoneColors () noexcept { return m_zoneColors; }
+
+private:
+  // Declaration order is intentional: the settings resolve to a file inside
+  // the temporary directory, and the ZoneColors wraps that settings instance.
+  QTemporaryDir m_tempDir;
+  QSettings m_settings{ zoneColorIniPath (m_tempDir), QSettings::IniFormat };
+  ZoneColors m_zoneColors{ m_settings };
 };
 
 export struct ModalDialogResult
@@ -491,8 +523,8 @@ public:
   void applyZoneColor (qsizetype zoneIndex, const QColor &color)
   { MainWindowUITests::applyZoneColor (m_window, zoneIndex, color); }
 
-  QList<QColor> zoneLabelColors () const noexcept
-  { return MainWindowUITests::zoneLabelColors (m_window); }
+  QColor zoneColor (qsizetype zoneIndex) const noexcept
+  { return MainWindowUITests::zoneColor (m_window, zoneIndex); }
 
 private:
   // Declaration order is intentional: the settings sandbox is active before

@@ -16,6 +16,7 @@ import workoutmodel;
 import workoutview;
 import workoutcommon;
 import workoutlib;
+import color;
 import interval;
 import signal;
 import qobjectptr;
@@ -132,6 +133,23 @@ void checkTree (const WorkoutModel &model, const QModelIndex &parent,
     }
 }
 
+// Fetches a widget pointer and records a failure if it is null. Defined in
+// this translation unit so the clang analyzer treats the null check as a
+// barrier and stops warning about later dereferences: unlike the registry's
+// module-boundary requireNotNull, the analyzer inlines this helper and sees
+// the throw, so the returned pointer is provably non-null.
+template <typename Widget>
+Widget *checkedWidget (testing::FailureCollector &checks, Widget *widget,
+                       std::string_view description)
+{
+  if (widget == nullptr)
+    {
+      checks.fail (std::string{ description });
+      throw testing::FatalFailure{};
+    }
+  return widget;
+}
+
 } // namespace
 
 // Registers the workout-wide unit and type-basis tests. Split out of
@@ -159,10 +177,11 @@ export void registerUiTests ()
                 [] (testing::FailureCollector &checks)
                   {
                     GlobalStateGuard globalStateGuard;
+                    ZoneColorsFixture zoneColors;
                     auto workout{ makePowerWorkout () };
                     QMainWindow window;
                     auto *model = getQtObjectPtr<WorkoutModel> (
-                        &workout, Colors::zoneColors, &window);
+                        &workout, zoneColors.zoneColors (), &window);
                     checks.checkTrue (
                         model->parent () == &window,
                         "model is parented to the given QObject");
@@ -181,8 +200,9 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
-          WorkoutModel model{ &workout, Colors::zoneColors };
+          WorkoutModel model{ &workout, zoneColors.zoneColors () };
 
           // The workout itself is the single top-level row; every
           // interval hangs below it.
@@ -223,9 +243,10 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
           const auto &intervals{ workout.getIntervals () };
-          WorkoutModel model{ &workout, Colors::zoneColors };
+          WorkoutModel model{ &workout, zoneColors.zoneColors () };
 
           std::size_t row{ 0 };
           for (const auto &interval : intervals)
@@ -289,33 +310,48 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
-          checks.checkEq (Colors::zoneColors.size (), Colors::powerZoneCount,
-                          "zone colour count matches the zone count");
+          ZoneColorsFixture zoneColors;
           checks.checkEq (Colors::powerZoneCount, expectedZoneCount,
                           "exactly seven power zones");
 
           auto workout{ makePowerWorkout () };
-          WorkoutModel model{ &workout, Colors::zoneColors };
+          WorkoutModel model{ &workout, zoneColors.zoneColors () };
 
           // The PowerZone interval is the third top-level interval; the model
           // derives the row colour from the intensity's power zone.
           const auto index{ intervalIndex (model, 2) };
           const auto decoration
               = model.data (index, Qt::DecorationRole).value<QColor> ();
-          const auto expected{ Colors::zoneColors.at (
-              static_cast<int> (PowerValues::powerZone) - 1) };
+          const auto expected{
+            Colors::defaultZoneColor (
+                static_cast<Workouts::PWZ> (PowerValues::powerZone)),
+          };
           checks.checkTrue (
               decoration == expected,
-              std::format ("power zone {} maps to its colour",
+              std::format ("power zone {} maps to its default colour",
                            static_cast<int> (PowerValues::powerZone)));
+
+          // A saved colour overrides the default for its zone.
+          const auto savedColor{ QColorConstants::DarkRed };
+          zoneColors.zoneColors ().setZoneColor (
+              static_cast<Workouts::PWZ> (PowerValues::powerZone), savedColor);
+          model.onDataChanged ();
+          // The rebuild deletes the old rows, so the row index must be
+          // resolved anew against the rebuilt tree.
+          const auto savedIndex{ intervalIndex (model, 2) };
+          const auto savedDecoration
+              = model.data (savedIndex, Qt::DecorationRole).value<QColor> ();
+          checks.checkTrue (savedDecoration == savedColor,
+                            "a saved colour overrides the default");
         });
 
   registry.add ("model.repeatRows",
                 [] (testing::FailureCollector &checks)
                   {
                     GlobalStateGuard globalStateGuard;
+                    ZoneColorsFixture zoneColors;
                     auto workout{ makePowerWorkout () };
-                    WorkoutModel model{ &workout, Colors::zoneColors };
+                    WorkoutModel model{ &workout, zoneColors.zoneColors () };
 
                     const auto repeatIndex{
                       model.index (0, 0, intervalIndex (model, 1)),
@@ -339,8 +375,9 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
-          WorkoutModel model{ &workout, Colors::zoneColors };
+          WorkoutModel model{ &workout, zoneColors.zoneColors () };
           int emissions{ 0 };
           QObject::connect (
               &model, &QStandardItemModel::dataChanged, &model,
@@ -383,8 +420,9 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
-          WorkoutModel model{ &workout, Colors::zoneColors };
+          WorkoutModel model{ &workout, zoneColors.zoneColors () };
 
           // The workout itself is the single top-level row; every
           // top-level interval hangs below it.
@@ -417,8 +455,9 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
-          WorkoutView view{ &workout, nullptr };
+          WorkoutView view{ &workout, zoneColors.zoneColors (), nullptr };
           view.resize (testViewWidth, testViewHeight);
           view.setMaxPower (plotMaxPower);
           view.setMaxDuration (plotMaxDuration);
@@ -458,8 +497,10 @@ export void registerUiTests ()
                 [] (testing::FailureCollector &checks)
                   {
                     GlobalStateGuard globalStateGuard;
+                    ZoneColorsFixture zoneColors;
                     auto workout{ makePowerWorkout () };
-                    WorkoutView view{ &workout, nullptr };
+                    WorkoutView view{ &workout, zoneColors.zoneColors (),
+                                      nullptr };
 
                     view.setMaxPower (belowClampFloor);
                     checks.checkEq (WorkoutViewTests::maxPowerOf (view),
@@ -530,8 +571,9 @@ export void registerUiTests ()
         {
           GlobalStateGuard globalStateGuard;
           MainWindowUI window;
-          auto *ftpSpin{ MainWindowUITests::ftpSpinBox (window) };
-          checks.requireTrue (ftpSpin != nullptr, "FTP spinbox exists");
+          auto *ftpSpin
+              = checkedWidget (checks, MainWindowUITests::ftpSpinBox (window),
+                               "FTP spinbox exists");
 
           const int initialFtp{ ftpSpin->value () };
           const int targetFtp
@@ -702,16 +744,21 @@ export void registerUiTests ()
         {
           GlobalStateGuard globalStateGuard;
           MainWindowUI window;
-          auto *tree{ MainWindowUITests::treeView (window) };
-          auto *model{ MainWindowUITests::treeModel (window) };
-          auto *durationLabel{ MainWindowUITests::statDurationLabel (window) };
-          auto *tssLabel{ MainWindowUITests::statTssLabel (window) };
-          auto *intensityFactorLabel
-              = MainWindowUITests::statIntensityFactorLabel (window);
-          checks.requireTrue (
-              tree != nullptr && model != nullptr && durationLabel != nullptr
-                  && tssLabel != nullptr && intensityFactorLabel != nullptr,
-              "tree and statistics labels exist");
+          auto *tree
+              = checkedWidget (checks, MainWindowUITests::treeView (window),
+                               "tree view exists");
+          auto *model
+              = checkedWidget (checks, MainWindowUITests::treeModel (window),
+                               "tree model exists");
+          auto *durationLabel = checkedWidget (
+              checks, MainWindowUITests::statDurationLabel (window),
+              "duration label exists");
+          auto *tssLabel = checkedWidget (
+              checks, MainWindowUITests::statTssLabel (window),
+              "TSS label exists");
+          auto *intensityFactorLabel = checkedWidget (
+              checks, MainWindowUITests::statIntensityFactorLabel (window),
+              "intensity factor label exists");
 
           // Empty workout: zero duration, no statistics.
           selectRow (*tree, model->index (0, 0));
@@ -772,14 +819,18 @@ export void registerUiTests ()
         {
           GlobalStateGuard globalStateGuard;
           MainWindowUI window;
-          auto *tree{ MainWindowUITests::treeView (window) };
-          auto *model{ MainWindowUITests::treeModel (window) };
-          auto *nameEdit{ MainWindowUITests::workoutNameEdit (window) };
-          auto *notesEdit{ MainWindowUITests::workoutNotesEdit (window) };
-          checks.requireTrue (tree != nullptr && model != nullptr
-                                  && nameEdit != nullptr
-                                  && notesEdit != nullptr,
-                              "tree and workout panel fields exist");
+          auto *tree
+              = checkedWidget (checks, MainWindowUITests::treeView (window),
+                               "tree view exists");
+          auto *model
+              = checkedWidget (checks, MainWindowUITests::treeModel (window),
+                               "tree model exists");
+          auto *nameEdit = checkedWidget (
+              checks, MainWindowUITests::workoutNameEdit (window),
+              "workout name edit exists");
+          auto *notesEdit = checkedWidget (
+              checks, MainWindowUITests::workoutNotesEdit (window),
+              "workout notes edit exists");
 
           // Selecting the workout node populates the fields from the
           // workout.
@@ -972,6 +1023,7 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           using namespace Workouts;
           Workout workout{ "View regression", "Logical segment geometry." };
           Workouts::Workout::setFtp (PowerValues::ftp);
@@ -997,7 +1049,7 @@ export void registerUiTests ()
           repeated.addRepeat (Repeat{ .begin = -1, .end = -1, .times = 3 });
           workout.addInterval (std::move (repeated));
 
-          WorkoutView view{ &workout, nullptr };
+          WorkoutView view{ &workout, zoneColors.zoneColors (), nullptr };
           view.resize (testViewWidth, testViewHeight);
           view.setMaxPower (plotMaxPower);
           view.setMaxDuration (segmentMaxDuration);
@@ -1072,6 +1124,7 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           using namespace Workouts;
           Workout workout{ "Selection regression", "Duplicate intervals." };
           Workouts::Workout::setFtp (PowerValues::ftp);
@@ -1085,7 +1138,7 @@ export void registerUiTests ()
                   std::chrono::seconds{ PowerValues::intervalOneSeconds } });
             }
 
-          WorkoutView view{ &workout, nullptr };
+          WorkoutView view{ &workout, zoneColors.zoneColors (), nullptr };
           view.resize (testViewWidth, testViewHeight);
           view.setMaxPower (plotMaxPower);
           view.setMaxDuration (2);
@@ -1130,7 +1183,8 @@ export void registerUiTests ()
                 [] (testing::FailureCollector &checks)
                   {
                     GlobalStateGuard globalStateGuard;
-                    WorkoutModel model{ nullptr, Colors::zoneColors };
+                    ZoneColorsFixture zoneColors;
+                    WorkoutModel model{ nullptr, zoneColors.zoneColors () };
                     checks.checkEq (model.rowCount (), 0,
                                     "null workout produces an empty model");
                     model.reload (nullptr);
@@ -1143,8 +1197,9 @@ export void registerUiTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
-          WorkoutModel model{ &workout, Colors::zoneColors };
+          WorkoutModel model{ &workout, zoneColors.zoneColors () };
           const auto subPath{ std::vector<std::size_t>{ 0, 0 } };
           const auto subIndex{ model.index (0, 0, intervalIndex (model, 0)) };
           const auto subInterval{ workout.intervalAt (subPath) };
@@ -1166,7 +1221,7 @@ export void registerUiTests ()
           checks.checkTrue (model.getInterval (&missingMetadata) == nullptr,
                             "missing path metadata yields no interval");
 
-          WorkoutModel nullModel{ nullptr, Colors::zoneColors };
+          WorkoutModel nullModel{ nullptr, zoneColors.zoneColors () };
           checks.checkTrue (nullModel.getInterval (QModelIndex{}) == nullptr,
                             "null workout and invalid index are safe");
           checks.checkTrue (nullModel.getInterval (&missingMetadata)
@@ -1178,7 +1233,8 @@ export void registerUiTests ()
       "view.nullWorkout",
       [] (testing::FailureCollector &checks)
         {
-          WorkoutView view{ nullptr, nullptr };
+          ZoneColorsFixture zoneColors;
+          WorkoutView view{ nullptr, zoneColors.zoneColors (), nullptr };
           view.resize (testViewWidth, testViewHeight);
           QImage image{ view.size (), QImage::Format_ARGB32 };
           image.fill (Qt::white);
@@ -1271,6 +1327,7 @@ export void registerUiTests ()
       "view.structuralEditLifetime",
       [] (testing::FailureCollector &checks)
         {
+          ZoneColorsFixture zoneColors;
           using namespace Workouts;
           Workout workout{ "Structural selection", "Edit and repaint." };
           Workouts::Workout::setFtp (PowerValues::ftp);
@@ -1279,7 +1336,7 @@ export void registerUiTests ()
                                         PowerValues::absUpper },
                          IntensityUnit::Watts },
               std::chrono::seconds{ PowerValues::intervalOneSeconds } });
-          WorkoutView view{ &workout, nullptr };
+          WorkoutView view{ &workout, zoneColors.zoneColors (), nullptr };
           view.resize (testViewWidth, testViewHeight);
           view.setMaxPower (plotMaxPower);
           view.setMaxDuration (segmentMaxDuration);
@@ -1501,24 +1558,28 @@ void registerWorkoutUnitTests ()
         {
           GlobalStateGuard globalStateGuard;
           MainWindowUI window;
-          auto *toolBar{ window.findChild<QToolBar *> () };
-          checks.requireTrue (toolBar != nullptr, "toolbar exists");
+          auto *toolBar = checkedWidget (
+              checks, window.findChild<QToolBar *> (), "toolbar exists");
+          auto *typeBox = checkedWidget (
+              checks, MainWindowUITests::workoutTypeBox (window),
+              "workout type combo exists");
+          auto *intensityBox = checkedWidget (
+              checks, MainWindowUITests::intensityUnitBox (window),
+              "intensity unit combo exists");
+          auto *durationBox = checkedWidget (
+              checks, MainWindowUITests::durationUnitBox (window),
+              "duration unit combo exists");
+          auto *capacitySpin
+              = checkedWidget (checks, MainWindowUITests::ftpSpinBox (window),
+                               "capacity spinbox exists");
 
-          auto *typeBox{ MainWindowUITests::workoutTypeBox (window) };
-          auto *intensityBox{ MainWindowUITests::intensityUnitBox (window) };
-          auto *durationBox{ MainWindowUITests::durationUnitBox (window) };
-          auto *capacitySpin{ MainWindowUITests::ftpSpinBox (window) };
-          checks.requireTrue (typeBox != nullptr
-                                  && toolBar->isAncestorOf (typeBox),
+          checks.requireTrue (toolBar->isAncestorOf (typeBox),
                               "workout type combo is in the toolbar");
-          checks.requireTrue (intensityBox != nullptr
-                                  && toolBar->isAncestorOf (intensityBox),
+          checks.requireTrue (toolBar->isAncestorOf (intensityBox),
                               "intensity unit combo is in the toolbar");
-          checks.requireTrue (durationBox != nullptr
-                                  && toolBar->isAncestorOf (durationBox),
+          checks.requireTrue (toolBar->isAncestorOf (durationBox),
                               "duration unit combo is in the toolbar");
-          checks.requireTrue (capacitySpin != nullptr
-                                  && toolBar->isAncestorOf (capacitySpin),
+          checks.requireTrue (toolBar->isAncestorOf (capacitySpin),
                               "capacity spinbox is in the toolbar");
 
           // The interval panel no longer carries a "Units" group box.

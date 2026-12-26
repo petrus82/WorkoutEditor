@@ -80,8 +80,11 @@ export struct Failure
 };
 
 // Internal control flow for a failed requirement. The failure has already
-// been recorded in the collector when this exception is thrown.
-class FatalFailure final
+// been recorded in the collector when this exception is thrown. Exported so
+// same-translation-unit test helpers can reuse it: the clang analyzer does
+// not inline the registry's module-boundary checks, but it does inline
+// helpers defined next to the test that sees the throw.
+export class FatalFailure final
 {
 };
 

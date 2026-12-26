@@ -7,9 +7,10 @@ import Qt;
  * @brief Persistent application settings backed by QSettings.
  *
  * Thin wrapper around a caller-owned QSettings: it stores the last window
- * geometry/state and the power-zone label colors. The QSettings is injected
- * rather than owned so production code can use the application's user-scope
- * INI file while tests point the wrapper at an isolated file or sandbox the
+ * geometry/state. The zone colors live in the color module's ZoneColors,
+ * which wraps the same QSettings. The QSettings is injected rather than
+ * owned so production code can use the application's user-scope INI file
+ * while tests point the wrapper at an isolated file or sandbox the
  * user-scope location themselves.
  *
  * All methods are const: the wrapper never owns or reseats the QSettings.
@@ -25,7 +26,6 @@ public:
   // verify the fallback behaviour.
   static constexpr std::string_view windowGeometryKey{ "window/geometry" };
   static constexpr std::string_view windowStateKey{ "window/state" };
-  static constexpr std::string_view zoneColorsKey{ "colors/zoneColors" };
 
   explicit AppSettings (QSettings &settings) : m_settings{ settings } {}
 
@@ -55,47 +55,6 @@ public:
   {
     return m_settings.contains (settingsKey (windowGeometryKey))
            || m_settings.contains (settingsKey (windowStateKey));
-  }
-
-  // --- Zone-label colors ---
-
-  // The stored zone colors as color-name strings. Returns an empty list when
-  // nothing was stored or any entry fails to parse, so callers can fall back
-  // to their defaults.
-  [[nodiscard]] QList<QColor> zoneColors () const
-  {
-    const auto stored{ m_settings.value (settingsKey (zoneColorsKey)) };
-    if (!stored.isValid ())
-      {
-        return {};
-      }
-    QList<QColor> colors;
-    const auto names{ stored.toStringList () };
-    colors.reserve (names.size ());
-    for (const auto &name : names)
-      {
-        const auto color{ QColor::fromString (name) };
-        if (!color.isValid ())
-          {
-            return {};
-          }
-        colors.append (color);
-      }
-    return colors;
-  }
-
-  // Stores the zone colors as color-name strings, synced to disk so a later
-  // instance reads them back.
-  void setZoneColors (const QList<QColor> &colors) const
-  {
-    QStringList names;
-    names.reserve (colors.size ());
-    for (const auto &color : colors)
-      {
-        names.append (color.name ());
-      }
-    m_settings.setValue (settingsKey (zoneColorsKey), names);
-    m_settings.sync ();
   }
 
 private:

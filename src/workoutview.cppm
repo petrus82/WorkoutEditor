@@ -2,7 +2,7 @@ export module workoutview;
 import std;
 import Qt;
 import signal;
-import workoutcommon;
+import color;
 import workoutmodel;
 import workoutlib;
 import qobjectptr;
@@ -15,17 +15,10 @@ export class WorkoutView : public QWidget
   friend class WorkoutViewTests;
 
 public:
-  explicit WorkoutView (const Workout *workout, QWidget *parent)
-      : QWidget (parent), m_workout (workout)
-  {
-    // The colour list must cover every power zone exactly once; a mismatch
-    // is a developer error, not a runtime condition.
-    if (zoneColors.size () != powerZoneCount)
-      {
-        std::terminate ();
-      }
-    createAxisRangeButtons ();
-  }
+  explicit WorkoutView (const Workout *workout, const ZoneColors &zoneColors,
+                        QWidget *parent)
+      : QWidget (parent), m_workout (workout), m_zoneColors (zoneColors)
+  { createAxisRangeButtons (); }
 
   void setMaxPower (double watts)
   {
@@ -339,18 +332,19 @@ private:
           {
             const double minutes = intervalDuration (subInterval);
             const double watt = intervalIntensity (subInterval);
-            QColor fill{ zoneColors.first () };
+            QColor fill{ defaultZoneColor (Workouts::PWZ::P1) };
             if (const auto pwZone{
                     subInterval.getIntensity ().getPowerZone (Level::Low),
                 };
                 pwZone)
               {
                 const auto zone{ static_cast<qsizetype> (*pwZone) };
-                if (zone < 1 || zone > zoneColors.size ())
+                if (zone < 1 || zone > powerZoneCount)
                   {
                     std::terminate ();
                   }
-                fill = zoneColors.at (zone - 1);
+                fill = m_zoneColors.getZoneColor (
+                    static_cast<Workouts::PWZ> (zone));
               }
             const double x0 = getX (xStart);
             const double x1 = getX (xStart + minutes);
@@ -777,6 +771,11 @@ private:
   static constexpr double rowCenterDivisor{ 2.0 };
 
   const Workout *m_workout;
+  // Non-owning wrapper: the reference is non-null by construction and never
+  // reseated; the owner (e.g. MainWindowUI's m_appSettings member) outlives
+  // it. A pointer would add a nullability concern that cannot occur.
+  // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
+  const ZoneColors &m_zoneColors;
 
   std::vector<std::size_t> m_selectedPath;
   Signal<const Interval *> m_intervalSelected;

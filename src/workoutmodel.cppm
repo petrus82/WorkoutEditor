@@ -4,6 +4,7 @@ import Qt;
 import signal;
 import workoutlib;
 import workoutcommon;
+import color;
 
 using namespace Workouts;
 
@@ -11,18 +12,11 @@ export class WorkoutModel : public QStandardItemModel
 {
 
 public:
-  explicit WorkoutModel (const Workout *workout,
-                         const QList<QColor> &zoneColors,
+  explicit WorkoutModel (const Workout *workout, const ZoneColors &zoneColors,
                          QObject *parent = nullptr)
       : QStandardItemModel (parent), m_workout (workout),
         m_zoneColors (zoneColors)
   {
-    // The colour list must cover every power zone exactly once; a mismatch
-    // is a developer error, not a runtime condition.
-    if (zoneColors.size () != Colors::powerZoneCount)
-      {
-        std::terminate ();
-      }
     buildTree ();
     QObject::connect (this, &WorkoutModel::dataChanged, this,
                       &WorkoutModel::onDataChanged);
@@ -182,23 +176,24 @@ private:
         return;
       }
 
-    // Zone index (0-based) for the interval colour. A failed conversion
-    // (heart-rate unit or unset FTP) keeps the zone-1 fallback; a zone
-    // value outside the known range is a developer error, because files
-    // with invalid zones are rejected at open time.
-    qsizetype zoneIndex{ 0 };
+    // Interval colour: the saved color of the intensity's power zone, or the
+    // zone-1 default when the intensity is not power-based (heart-rate unit
+    // or unset FTP). A zone value outside the known range is a developer
+    // error, because files with invalid zones are rejected at open time.
+    QColor decoration{ Colors::defaultZoneColor (Workouts::PWZ::P1) };
 
     if (const auto retVal{ interval->getIntensity ().getPowerZone () }; retVal)
       {
         const auto zone{ static_cast<qsizetype> (retVal.value ()) };
-        if (zone < 1 || zone > m_zoneColors.size ())
+        if (zone < 1 || zone > Colors::powerZoneCount)
           {
             std::terminate ();
           }
-        zoneIndex = zone - 1;
+        decoration
+            = m_zoneColors.getZoneColor (static_cast<Workouts::PWZ> (zone));
       }
 
-    item->setData (m_zoneColors.at (zoneIndex), Qt::DecorationRole);
+    item->setData (decoration, Qt::DecorationRole);
     setRowHeight (*item);
     parentItem->appendRow (item);
 
@@ -278,7 +273,11 @@ private:
 
   // Non owning
   const Workout *m_workout;
-  QList<QColor> m_zoneColors;
+  // Non-owning wrapper: the reference is non-null by construction and never
+  // reseated; the owner (e.g. MainWindowUI's m_appSettings member) outlives
+  // it. A pointer would add a nullability concern that cannot occur.
+  // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
+  const ZoneColors &m_zoneColors;
   bool m_rebuilding{ false };
   // Planned hook for wiring model changes to the UI (see TODO.md).
   Signal<NodeType> typeChanged;

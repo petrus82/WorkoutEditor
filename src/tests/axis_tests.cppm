@@ -108,8 +108,9 @@ export void registerAxisTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
-          WorkoutView view{ &workout, nullptr };
+          WorkoutView view{ &workout, zoneColors.zoneColors (), nullptr };
           view.resize (testViewWidth, testViewHeight);
           // Showing delivers the resize event the caption-anchored layout
           // runs on.
@@ -277,8 +278,9 @@ export void registerAxisTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
-          WorkoutView view{ &workout, nullptr };
+          WorkoutView view{ &workout, zoneColors.zoneColors (), nullptr };
           view.resize (testViewWidth, testViewHeight);
 
           auto *decreasePower{
@@ -376,8 +378,9 @@ export void registerAxisTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
-          WorkoutView view{ &workout, nullptr };
+          WorkoutView view{ &workout, zoneColors.zoneColors (), nullptr };
           view.resize (testViewWidth, testViewHeight);
 
           // Scrolling up on the left edge band grows the power range,
@@ -420,8 +423,9 @@ export void registerAxisTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
-          WorkoutView view{ &workout, nullptr };
+          WorkoutView view{ &workout, zoneColors.zoneColors (), nullptr };
           view.resize (testViewWidth, testViewHeight);
 
           // A plain wheel only offers vertical deltas on the bottom edge;
@@ -455,8 +459,9 @@ export void registerAxisTests ()
       [] (testing::FailureCollector &checks)
         {
           GlobalStateGuard globalStateGuard;
+          ZoneColorsFixture zoneColors;
           auto workout{ makePowerWorkout () };
-          WorkoutView view{ &workout, nullptr };
+          WorkoutView view{ &workout, zoneColors.zoneColors (), nullptr };
 
           // The default display unit is minutes.
           checks.checkEq (WorkoutViewTests::timeAxisCaptionOf (view),

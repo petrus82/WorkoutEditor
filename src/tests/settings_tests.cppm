@@ -4,7 +4,9 @@ import std;
 import Qt;
 import testregistry;
 import settings;
-import workoutcommon;
+import color;
+import workoutlib;
+import workoutmodel;
 import ui_test_fixtures;
 import mainwindow;
 
@@ -21,16 +23,22 @@ constexpr int savedWindowHeight{ 600 };
 constexpr qsizetype firstZoneIndex{ 0 };
 constexpr qsizetype lastZoneIndex{ Colors::powerZoneCount - 1 };
 
+// The first and last power zone (PWZ values are 1-based; rows are 0-based).
+constexpr Workouts::PWZ firstZone{ Workouts::PWZ::P1 };
+constexpr Workouts::PWZ lastZone{
+  static_cast<Workouts::PWZ> (Colors::powerZoneCount),
+};
+
 // The color-dialog responder polls for the modal dialog at this interval.
 constexpr int dialogResponderIntervalMs{ 200 };
 
-// Seven distinct colors covering the palette, used for the round-trip and
-// the applied-color tests.
-const QList<QColor> testZoneColors{
-  QColorConstants::Red,     QColorConstants::Green,   QColorConstants::Blue,
-  QColorConstants::Yellow,  QColorConstants::Magenta, QColorConstants::Cyan,
-  QColorConstants::DarkRed,
-};
+// The color saved by the round-trip and applied-color tests: distinct from
+// every default palette color, so a fallback is never mistaken for a save.
+const QColor savedTestColor{ QColorConstants::DarkRed };
+
+// The row of the PowerZone interval in makePowerWorkout (the third
+// top-level interval).
+constexpr int powerZoneIntervalRow{ 2 };
 
 // The INI file name every test settings sandbox uses.
 const QLatin1StringView settingsFileName{ "/settings.ini" };
@@ -45,17 +53,17 @@ QString iniFilePath (const QTemporaryDir &tempDir)
 } // namespace
 
 /**
- * @brief Registers the settings tests: the QSettings-backed AppSettings
- * round-trips plus the main window's zone-label color wiring.
+ * @brief Registers the settings tests: the QSettings-backed AppSettings and
+ * ZoneColors round-trips plus the main window's zone-color wiring.
  */
 export void registerSettingsTests ()
 {
   auto &registry = testing::Registry::instance ();
 
-  // --- AppSettings: zone colors ---
+  // --- ZoneColors: saved colors ---
 
   registry.add (
-      "settings.zoneColorsRoundTrip",
+      "settings.zoneColorRoundTrip",
       [] (FailureCollector &checks)
         {
           QTemporaryDir tempDir;
@@ -63,51 +71,67 @@ export void registerSettingsTests ()
 
           {
             QSettings settings{ filePath, QSettings::IniFormat };
-            AppSettings appSettings{ settings };
-            checks.checkTrue (appSettings.zoneColors ().isEmpty (),
-                              "unset colors yield an empty list");
-            appSettings.setZoneColors (testZoneColors);
+            ZoneColors zoneColors{ settings };
+            checks.checkEq (zoneColors.getZoneColor (Workouts::PWZ::P3),
+                            Colors::zone3,
+                            "an unset zone falls back to its default color");
+            zoneColors.setZoneColor (Workouts::PWZ::P3, savedTestColor);
           }
 
           {
             QSettings settings{ filePath, QSettings::IniFormat };
-            AppSettings appSettings{ settings };
-            const auto loaded{ appSettings.zoneColors () };
-            checks.requireTrue (loaded.size () == testZoneColors.size (),
-                                "color count survives the round-trip");
-            for (qsizetype index{ 0 };
-                 index < static_cast<qsizetype> (loaded.size ()); ++index)
-              {
-                checks.checkEq (loaded.at (index), testZoneColors.at (index),
-                                std::format ("zone {} color survives", index));
-              }
+            ZoneColors zoneColors{ settings };
+            checks.checkEq (zoneColors.getZoneColor (Workouts::PWZ::P3),
+                            savedTestColor,
+                            "the saved color survives the round-trip");
+            checks.checkEq (zoneColors.getZoneColor (Workouts::PWZ::P2),
+                            Colors::zone2, "other zones keep their defaults");
           }
         });
 
   registry.add (
-      "settings.zoneColorsMalformedEntry",
+      "settings.getZoneColorDefaults",
+      [] (FailureCollector &checks)
+        {
+          QTemporaryDir tempDir;
+          const auto filePath{ iniFilePath (tempDir) };
+          QSettings settings{ filePath, QSettings::IniFormat };
+          ZoneColors zoneColors{ settings };
+
+          for (qsizetype zoneNumber{ 1 }; zoneNumber <= Colors::powerZoneCount;
+               ++zoneNumber)
+            {
+              const auto zone{ static_cast<Workouts::PWZ> (zoneNumber) };
+              checks.checkEq (
+                  zoneColors.getZoneColor (zone),
+                  Colors::defaultZoneColor (zone),
+                  std::format ("zone {} falls back to its default color",
+                               zoneNumber));
+            }
+        });
+
+  registry.add (
+      "settings.zoneColorMalformedEntry",
       [] (FailureCollector &checks)
         {
           QTemporaryDir tempDir;
           const auto filePath{ iniFilePath (tempDir) };
           {
-            // Write a malformed entry directly: one unparsable name
-            // must invalidate the whole stored list.
+            // Write a malformed entry directly: an unparsable name must
+            // fall back to the default for that zone only.
             QSettings settings{ filePath, QSettings::IniFormat };
-            settings.setValue (
-                QString::fromUtf8 (AppSettings::zoneColorsKey.data (),
-                                   AppSettings::zoneColorsKey.size ()),
-                QStringList{
-                    QStringLiteral ("#ff0000"),
-                    QStringLiteral ("not-a-color"),
-                });
+            settings.setValue (ZoneColors::zoneColorKey (Workouts::PWZ::P2),
+                               QStringLiteral ("not-a-color"));
             settings.sync ();
           }
           {
             QSettings settings{ filePath, QSettings::IniFormat };
-            AppSettings appSettings{ settings };
-            checks.checkTrue (appSettings.zoneColors ().isEmpty (),
-                              "a malformed entry invalidates the list");
+            ZoneColors zoneColors{ settings };
+            checks.checkEq (
+                zoneColors.getZoneColor (Workouts::PWZ::P2), Colors::zone2,
+                "a malformed entry falls back to the zone default");
+            checks.checkEq (zoneColors.getZoneColor (Workouts::PWZ::P3),
+                            Colors::zone3, "other zones are unaffected");
           }
         });
 
@@ -162,7 +186,9 @@ export void registerSettingsTests ()
               checks.checkTrue (
                   styleSheet.contains (
                       QString ("background-color: %1")
-                          .arg (Colors::zoneColors.at (index).name ())),
+                          .arg (Colors::defaultZoneColor (
+                                    static_cast<Workouts::PWZ> (index + 1))
+                                    .name ())),
                   std::format ("zone {} button shows the default zone color",
                                index));
               checks.checkTrue (
@@ -180,7 +206,7 @@ export void registerSettingsTests ()
       [] (FailureCollector &checks)
         {
           MainWindowFixture fixture;
-          const auto updatedColor{ QColorConstants::Red };
+          const auto updatedColor{ savedTestColor };
           fixture.applyZoneColor (lastZoneIndex, updatedColor);
 
           const auto &buttons{ fixture.zoneColorButtons () };
@@ -201,18 +227,39 @@ export void registerSettingsTests ()
             QString::fromUtf8 (AppSettings::applicationName.data (),
                                AppSettings::applicationName.size ())
           };
-          AppSettings reloadedSettings{ reloaded };
-          const auto colors{ reloadedSettings.zoneColors () };
-          checks.requireTrue (colors.size () == Colors::powerZoneCount,
-                              "all zone colors persist");
-          checks.checkEq (colors.at (lastZoneIndex), updatedColor,
+          ZoneColors reloadedColors{ reloaded };
+          checks.checkEq (reloadedColors.getZoneColor (lastZone), updatedColor,
                           "the applied color persists");
-          for (qsizetype index{ 0 }; index < lastZoneIndex; ++index)
-            {
-              checks.checkEq (
-                  colors.at (index), Colors::zoneColors.at (index),
-                  std::format ("zone {} keeps its default", index));
-            }
+          checks.checkEq (reloadedColors.getZoneColor (firstZone),
+                          Colors::zone1,
+                          "untouched zones keep their defaults");
+        });
+
+  registry.add (
+      "mainwindow.applyZoneColorUpdatesTree",
+      [] (FailureCollector &checks)
+        {
+          MainWindowFixture fixture;
+          checks.requireTrue (
+              fixture.loadWorkout (makePowerWorkout ()).has_value (),
+              "workout loaded");
+
+          // The PowerZone interval sits in PowerValues::powerZone; its tree
+          // row must repaint with a newly applied zone color.
+          const auto updatedColor{ savedTestColor };
+          const auto zoneIndex{
+            static_cast<qsizetype> (PowerValues::powerZone) - 1,
+          };
+          fixture.applyZoneColor (zoneIndex, updatedColor);
+
+          auto *model{ fixture.treeModel () };
+          checks.requireNotNull (model, "tree model exists");
+          const auto intervalIndex{
+            model->index (powerZoneIntervalRow, 0, model->index (0, 0)),
+          };
+          checks.checkEq (
+              model->data (intervalIndex, Qt::DecorationRole).value<QColor> (),
+              updatedColor, "the tree row shows the applied color");
         });
 
   registry.add (
@@ -220,7 +267,7 @@ export void registerSettingsTests ()
       [] (FailureCollector &checks)
         {
           MainWindowFixture fixture;
-          const auto colorsBefore{ fixture.zoneLabelColors () };
+          const auto colorBefore{ fixture.zoneColor (firstZoneIndex) };
           bool dialogSeen{ false };
 
           // The click opens a modal color dialog; the responder
@@ -250,8 +297,8 @@ export void registerSettingsTests ()
 
           checks.checkTrue (dialogSeen,
                             "clicking the zone label opens the color dialog");
-          checks.checkTrue (fixture.zoneLabelColors () == colorsBefore,
-                            "cancelling the dialog keeps the colors");
+          checks.checkEq (fixture.zoneColor (firstZoneIndex), colorBefore,
+                          "cancelling the dialog keeps the colors");
         });
 
   registry.add (
@@ -265,13 +312,11 @@ export void registerSettingsTests ()
           // A window built inside the fixture's sandboxed settings
           // scope loads the persisted colors.
           MainWindowUI restoredWindow;
-          const auto restoredColors
-              = MainWindowUITests::zoneLabelColors (restoredWindow);
-          checks.checkTrue (restoredColors.size () == Colors::powerZoneCount,
-                            "the restored window has one color per zone");
-          checks.checkEq (restoredColors.at (lastZoneIndex), customColor,
-                          "the persisted color is restored");
-          checks.checkEq (restoredColors.at (firstZoneIndex), Colors::zone1,
-                          "untouched zones keep their defaults");
+          checks.checkEq (
+              MainWindowUITests::zoneColor (restoredWindow, lastZoneIndex),
+              customColor, "the persisted color is restored");
+          checks.checkEq (
+              MainWindowUITests::zoneColor (restoredWindow, firstZoneIndex),
+              Colors::zone1, "untouched zones keep their defaults");
         });
 }
