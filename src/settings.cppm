@@ -27,41 +27,29 @@ public:
   static constexpr std::string_view windowGeometryKey{ "window/geometry" };
   static constexpr std::string_view windowStateKey{ "window/state" };
 
-  explicit AppSettings (QSettings &settings) : m_settings{ settings } {}
+  // Defined in the module implementation unit.
+  explicit AppSettings (QSettings &settings);
 
   // --- Window settings ---
 
+  // Defined in the module implementation unit.
   // Stores the window's geometry and state.
-  void saveWindow (const QMainWindow &window) const
-  {
-    m_settings.setValue (settingsKey (windowGeometryKey),
-                         window.saveGeometry ());
-    m_settings.setValue (settingsKey (windowStateKey), window.saveState ());
-    m_settings.sync ();
-  }
+  void saveWindow (const QMainWindow &window) const;
 
+  // Defined in the module implementation unit.
   // Restores the stored geometry and state. Windows without stored settings
   // keep their current geometry (restoring empty data is a no-op).
-  void restoreWindow (QMainWindow &window) const
-  {
-    window.restoreGeometry (
-        m_settings.value (settingsKey (windowGeometryKey)).toByteArray ());
-    window.restoreState (
-        m_settings.value (settingsKey (windowStateKey)).toByteArray ());
-  }
+  void restoreWindow (QMainWindow &window) const;
 
+  // Defined in the module implementation unit.
   // True when at least one window setting has been stored.
-  [[nodiscard]] bool hasWindowSettings () const
-  {
-    return m_settings.contains (settingsKey (windowGeometryKey))
-           || m_settings.contains (settingsKey (windowStateKey));
-  }
+  [[nodiscard]] bool hasWindowSettings () const;
 
 private:
+  // Defined in the module implementation unit.
   // QSettings keys are Latin-1 literals; wrap the named constants for Qt's
   // any-string-view parameters.
-  static QLatin1StringView settingsKey (std::string_view key)
-  { return QLatin1StringView (key.data (), std::ssize (key)); }
+  static QLatin1StringView settingsKey (std::string_view key);
 
   // Non-owning wrapper: the reference is non-null by construction and never
   // reseated; the owner (e.g. MainWindowUI's m_appSettings member) outlives

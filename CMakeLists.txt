@@ -61,6 +61,9 @@ message("Module files: ${MODULE_FILES}")
 ## interfaces too, so TEST_SOURCE_FILES pulls in SOURCE_FILES as well.
 set(SOURCE_FILES
   src/color.cpp
+  src/settings.cpp
+  src/workoutmodel.cpp
+  src/workoutview.cpp
 )
 
 ## Test sources: entry point + app module implementations (SOURCE_FILES) +
