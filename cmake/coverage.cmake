@@ -18,8 +18,9 @@ set(COVERAGE_DATA_FILE    "${CMAKE_BINARY_DIR}/default.profdata")
 set(COVERAGE_OUT          "${CMAKE_BINARY_DIR}/lcov.info")
 set(PRODUCTION_COVERAGE_OUT "${CMAKE_BINARY_DIR}/production_lcov.info")
 set(PRODUCTION_REPORT_OUT   "${CMAKE_BINARY_DIR}/production_coverage.txt")
-# Only direct production module units: exclude src/tests and WorkoutLib.
-set(PRODUCTION_SOURCE_REGEX "${CMAKE_CURRENT_SOURCE_DIR}/src/[^/]+\\.cppm$")
+# Production module code: top-level src interfaces, their implementation
+# units, and the app entry point; exclude src/tests and WorkoutLib.
+set(PRODUCTION_SOURCE_REGEX "${CMAKE_CURRENT_SOURCE_DIR}/src/[^/]+\\.(cppm|cpp)$")
 
 # Run the test binary with LLVM_PROFILE_FILE set so instrumentation writes
 # profraw data into the build directory. It runs offscreen (no display).
