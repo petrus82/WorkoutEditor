@@ -45,10 +45,18 @@ endif()
 qt_standard_project_setup()
 
 # Set source files
-## module files
-file (GLOB MODULE_FILES
-  src/*.cppm
-  ${CMAKE_CURRENT_BINARY_DIR}/config.cppm
+## module files (listed explicitly; add ${CMAKE_CURRENT_BINARY_DIR}/config.cppm
+## here if the commented-out file(GENERATE) block below is re-enabled)
+set(MODULE_FILES
+  src/color.cppm
+  src/mainwindow.cppm
+  src/qobjectptr.cppm
+  src/qtadapter.cppm
+  src/settings.cppm
+  src/signal.cppm
+  src/workoutcommon.cppm
+  src/workoutmodel.cppm
+  src/workoutview.cppm
 )
 message("Module files: ${MODULE_FILES}")
 
@@ -123,6 +131,20 @@ file (GLOB TEST_FILES
   src/tests/main_tests.cpp      
 )
 
+## test module files (UiTests only; the app and Tests targets don't need them)
+set(TEST_MODULE_FILES
+  src/tests/axis_tests.cppm
+  src/tests/file_workflow_tests.cppm
+  src/tests/fixture_tests.cppm
+  src/tests/repeat_tests.cppm
+  src/tests/runner_tests.cppm
+  src/tests/settings_tests.cppm
+  src/tests/testregistry.cppm
+  src/tests/ui_test_fixtures.cppm
+  src/tests/ui_tests.cppm
+  src/tests/workout_type_tests.cppm
+)
+
 add_executable(Tests
   ${TEST_FILES}
 )
@@ -144,8 +166,8 @@ target_link_libraries(Tests PUBLIC
 )
 
 # UI test binary: custom macro-free test registry (testregistry + ui_tests
-# modules), no gtest, no moc. The module glob above only covers src/*.cppm,
-# so the test modules are listed explicitly.
+# modules), no gtest, no moc. Uses MODULE_FILES (the app modules) plus the
+# test modules from TEST_MODULE_FILES.
 add_executable(UiTests
   src/tests/ui_tests_main.cpp
 )
@@ -157,16 +179,7 @@ target_sources(UiTests
     BASE_DIRS ${BASE_DIRS}
     FILES
       ${MODULE_FILES}
-      src/tests/testregistry.cppm
-      src/tests/runner_tests.cppm
-      src/tests/ui_test_fixtures.cppm
-      src/tests/fixture_tests.cppm
-      src/tests/workout_type_tests.cppm
-      src/tests/file_workflow_tests.cppm
-      src/tests/repeat_tests.cppm
-      src/tests/axis_tests.cppm
-      src/tests/settings_tests.cppm
-      src/tests/ui_tests.cppm
+      ${TEST_MODULE_FILES}
 )
 target_link_libraries(UiTests PUBLIC
   Qt6::Core
