@@ -73,7 +73,7 @@ export void registerSettingsTests ()
             QSettings settings{ filePath, QSettings::IniFormat };
             ZoneColors zoneColors{ settings };
             checks.checkEq (zoneColors.getZoneColor (Workouts::PWZ::P3),
-                            Colors::zone3,
+                            Colors::defaultZone3,
                             "an unset zone falls back to its default color");
             zoneColors.setZoneColor (Workouts::PWZ::P3, savedTestColor);
           }
@@ -85,7 +85,7 @@ export void registerSettingsTests ()
                             savedTestColor,
                             "the saved color survives the round-trip");
             checks.checkEq (zoneColors.getZoneColor (Workouts::PWZ::P2),
-                            Colors::zone2, "other zones keep their defaults");
+                            Colors::defaultZone2, "other zones keep their defaults");
           }
         });
 
@@ -128,10 +128,10 @@ export void registerSettingsTests ()
             QSettings settings{ filePath, QSettings::IniFormat };
             ZoneColors zoneColors{ settings };
             checks.checkEq (
-                zoneColors.getZoneColor (Workouts::PWZ::P2), Colors::zone2,
+                zoneColors.getZoneColor (Workouts::PWZ::P2), Colors::defaultZone2,
                 "a malformed entry falls back to the zone default");
             checks.checkEq (zoneColors.getZoneColor (Workouts::PWZ::P3),
-                            Colors::zone3, "other zones are unaffected");
+                            Colors::defaultZone3, "other zones are unaffected");
           }
         });
 
@@ -231,7 +231,7 @@ export void registerSettingsTests ()
           checks.checkEq (reloadedColors.getZoneColor (lastZone), updatedColor,
                           "the applied color persists");
           checks.checkEq (reloadedColors.getZoneColor (firstZone),
-                          Colors::zone1,
+                          Colors::defaultZone1,
                           "untouched zones keep their defaults");
         });
 
@@ -317,6 +317,6 @@ export void registerSettingsTests ()
               customColor, "the persisted color is restored");
           checks.checkEq (
               MainWindowUITests::zoneColor (restoredWindow, firstZoneIndex),
-              Colors::zone1, "untouched zones keep their defaults");
+              Colors::defaultZone1, "untouched zones keep their defaults");
         });
 }

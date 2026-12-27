@@ -9,32 +9,31 @@ export namespace Colors
 // Number of power zones (PWZ::P1..P7).
 constexpr qsizetype powerZoneCount{ 7 };
 
-const QColor zone1{ Qt::gray };
-const QColor zone2{ Qt::blue };
-const QColor zone3{ Qt::darkBlue };
-const QColor zone4{ Qt::green };
-const QColor zone5{ Qt::yellow };
-const QColor zone6{ Qt::red };
-const QColor zone7{ Qt::darkMagenta };
-
 // The default colour of a power zone: the standard palette, independent of
 // any user-saved colours.
+const QColor defaultZone1{ Qt::gray };
+const QColor defaultZone2{ Qt::blue };
+const QColor defaultZone3{ Qt::darkBlue };
+const QColor defaultZone4{ Qt::green };
+const QColor defaultZone5{ Qt::yellow };
+const QColor defaultZone6{ Qt::red };
+const QColor defaultZone7{ Qt::darkMagenta };
+
 [[nodiscard]] QColor defaultZoneColor (Workouts::PWZ powerZone)
 {
   switch (powerZone)
     {
-    case Workouts::PWZ::P1: return zone1;
-    case Workouts::PWZ::P2: return zone2;
-    case Workouts::PWZ::P3: return zone3;
-    case Workouts::PWZ::P4: return zone4;
-    case Workouts::PWZ::P5: return zone5;
-    case Workouts::PWZ::P6: return zone6;
-    case Workouts::PWZ::P7: return zone7;
+    case Workouts::PWZ::P1: return defaultZone1;
+    case Workouts::PWZ::P2: return defaultZone2;
+    case Workouts::PWZ::P3: return defaultZone3;
+    case Workouts::PWZ::P4: return defaultZone4;
+    case Workouts::PWZ::P5: return defaultZone5;
+    case Workouts::PWZ::P6: return defaultZone6;
+    case Workouts::PWZ::P7: return defaultZone7;
     }
   // PWZ is an unscoped uint8 enum; values outside P1..P7 cannot occur in
-  // practice (files with invalid zones are rejected at open time), so the
-  // zone-1 colour is the defensive fallback.
-  return zone1;
+  // practice (files with invalid zones are rejected at open time)
+  std::unreachable();
 }
 
 const QStringList zoneRanges = {

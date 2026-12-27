@@ -184,11 +184,9 @@ private:
 
     if (const auto retVal{ interval->getIntensity ().getPowerZone () }; retVal)
       {
-        const auto zone{ static_cast<qsizetype> (retVal.value ()) };
-        if (zone < 1 || zone > Colors::powerZoneCount)
-          {
-            std::terminate ();
-          }
+        // No need for boundary checks
+        // getPowerZone only returns a value when the zone is valid.
+        const auto zone{ retVal.value () };
         decoration
             = m_zoneColors.getZoneColor (static_cast<Workouts::PWZ> (zone));
       }
