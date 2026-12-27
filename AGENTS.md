@@ -11,7 +11,8 @@ Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. One ex
 
 ## Modules & code layout
 
-- App C++ lives in C++ module units (`src/*.cppm`); `src/main.cpp` is the app's only non-module TU. Entry point: `MainWindowUI` in `src/mainwindow.cppm`. The test binary has its own non-module entry point (`src/tests/tests_main.cpp`) and module units under `src/tests/`.
+- App C++ lives in C++20 module units: `.cppm` interface units (`src/*.cppm`) hold declarations, and `.cpp` implementation units (`src/*.cpp`, first line `module X;`) hold the function definitions, each with a Doxygen comment. `src/main.cpp` is the app's only non-module TU. Entry point: `MainWindowUI` in `src/mainwindow.cppm`. The test binary has its own non-module entry point (`src/tests/tests_main.cpp`) and module units under `src/tests/` with the same interface/implementation split.
+- Implementation-unit rules: an impl unit cannot `import` its own module (it implicitly sees the interface); it re-imports everything its bodies use (imports are not transitive) and replicates any `using namespace` directives; `static`/`override`/`explicit`/default args stay on declarations only; anonymous-namespace (internal-linkage) helpers must live in the unit where they are used. Templates, concepts, constexpr data and enums stay in the `.cppm`. CMake wiring: app impl units go in `SOURCE_FILES`, test impl units in `TEST_SOURCE_FILES` (which also pulls in `${SOURCE_FILES}`, because Tests compiles the app module interfaces and a missing impl is a link error).
 - Modules: `mainwindow`, `workoutmodel`, `workoutview`, `workoutcommon`, `qobjectptr`, `Qt` (`src/qtadapter.cppm`), `signal`; test modules `testregistry`, `library_tests` and `ui_tests`.
 - Tests reach into private members via `friend class` declarations in the module under test — `WorkoutViewTests` (in `workoutview`) and `MainWindowUITests` (in `mainwindow`). Test classes must keep these exact names.
 

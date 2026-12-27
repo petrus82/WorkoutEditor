@@ -78,6 +78,9 @@ set(TEST_SOURCE_FILES
   src/tests/repeat_tests.cpp
   src/tests/runner_tests.cpp
   src/tests/settings_tests.cpp
+  src/tests/testregistry.cpp
+  src/tests/ui_test_fixtures.cpp
+  src/tests/ui_tests.cpp
   src/tests/workout_type_tests.cpp
   ${SOURCE_FILES}
 )

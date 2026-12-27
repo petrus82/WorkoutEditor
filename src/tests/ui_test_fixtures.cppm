@@ -12,7 +12,6 @@ import interval;
 
 namespace
 {
-constexpr double comparisonTolerance{ 1e-9 };
 constexpr int modalWatchdogIntervalMs{ 2000 };
 
 // The INI file name the zone-color fixture sandbox uses.
@@ -53,48 +52,11 @@ export struct HeartRateValues
   static constexpr int intervalSeconds{ 60 };
 };
 
-export Workouts::Workout makePowerWorkout ()
-{
-  using namespace Workouts;
-  Workout workout{ "Test workout", "Test notes." };
-  Workouts::Workout::setFtp (PowerValues::ftp);
+// Builds the canonical three-interval power workout used across the UI
+// suites. Defined in the module implementation unit.
+export Workouts::Workout makePowerWorkout ();
 
-  Interval first{ Intensity{ IntensityPair{ PowerValues::absLower,
-                                            PowerValues::absUpper },
-                             IntensityUnit::Watts },
-                  std::chrono::seconds{ PowerValues::intervalOneSeconds } };
-  first.addSubInterval (
-      Interval{ Intensity{ IntensityPair{ PowerValues::subAbsLower,
-                                          PowerValues::subAbsUpper },
-                           IntensityUnit::Watts },
-                std::chrono::seconds{ PowerValues::intervalOneSubSeconds } });
-  workout.addInterval (std::move (first));
-
-  Interval second{ Intensity{ IntensityPair{ PowerValues::relLower,
-                                             PowerValues::relUpper },
-                              IntensityUnit::PercentFTP },
-                   std::chrono::seconds{ PowerValues::intervalTwoSeconds } };
-  second.addRepeat (Repeat{ .begin = -1, .end = -1, .times = 3 });
-  workout.addInterval (std::move (second));
-
-  Interval third{ Intensity{ PowerValues::powerZone,
-                             IntensityUnit::PowerZone },
-                  std::chrono::seconds{ PowerValues::intervalThreeSeconds } };
-  workout.addInterval (std::move (third));
-  return workout;
-}
-
-export Workouts::Workout makeHeartRateWorkout ()
-{
-  using namespace Workouts;
-  Workout workout{ "HR workout", "Heart-rate conversion fixture." };
-  workout.addInterval (
-      Interval{ Intensity{ IntensityPair{ HeartRateValues::absLower,
-                                          HeartRateValues::absUpper },
-                           IntensityUnit::HeartRateBPM },
-                std::chrono::seconds{ HeartRateValues::intervalSeconds } });
-  return workout;
-}
+export Workouts::Workout makeHeartRateWorkout ();
 
 export struct StatisticsValues
 {
@@ -103,74 +65,37 @@ export struct StatisticsValues
   static constexpr std::chrono::seconds intervalDuration{ 3600 };
 };
 
-export Workouts::Workout makeStatisticsWorkout ()
-{
-  using namespace Workouts;
-  Workout workout{ "Stats workout", "Statistics fixture." };
-  Workouts::Workout::setFtp (PowerValues::ftp);
-  workout.addInterval (
-      Interval{ Intensity{ IntensityPair{ PowerValues::ftp, PowerValues::ftp },
-                           IntensityUnit::Watts },
-                StatisticsValues::intervalDuration });
-  return workout;
-}
+// Builds the one-hour FTP workout for the statistics assertions. Defined in
+// the module implementation unit.
+export Workouts::Workout makeStatisticsWorkout ();
 
-export int intensityUnitIndex (QComboBox &box, Workouts::IntensityUnit unit)
-{ return box.findData (QVariant::fromValue (std::to_underlying (unit))); }
+export int intensityUnitIndex (QComboBox &box, Workouts::IntensityUnit unit);
 
 // Selects the repeat-boundary item carrying the given anchor index
-// (-1 for the parent interval, 0.. for sub-intervals).
-export bool selectRepeatBoundary (QComboBox &box, int anchorIndex)
-{
-  const int row{ box.findData (anchorIndex) };
-  if (row < 0)
-    {
-      return false;
-    }
-  box.setCurrentIndex (row);
-  return true;
-}
+// (-1 for the parent interval, 0.. for sub-intervals). Defined in the
+// module implementation unit.
+export bool selectRepeatBoundary (QComboBox &box, int anchorIndex);
 
 // Selects the repeat-list row at the given row index; the row order
-// matches the workout's repeat order.
-export bool selectRepeatRow (QListView &list, int rowIndex)
-{
-  if (list.model () == nullptr || list.selectionModel () == nullptr)
-    {
-      return false;
-    }
-  const auto index{ list.model ()->index (rowIndex, 0) };
-  if (!index.isValid ())
-    {
-      return false;
-    }
-  list.selectionModel ()->select (index, QItemSelectionModel::ClearAndSelect
-                                             | QItemSelectionModel::Rows);
-  return true;
-}
+// matches the workout's repeat order. Defined in the module implementation
+// unit.
+export bool selectRepeatRow (QListView &list, int rowIndex);
 
-export bool nearlyEqual (double left, double right)
-{ return std::abs (left - right) < comparisonTolerance; }
+// Defined in the module implementation unit.
+export bool nearlyEqual (double left, double right);
 
+/** Owns the training data's capacity values and restores them on destruction.
+ */
 export class GlobalStateGuard
 {
 public:
-  GlobalStateGuard ()
-      : m_ftp{ Workouts::TrainingData::instance ().getFtp () }, m_maxHeartRate{
-          Workouts::TrainingData::instance ().getMaxHeartRate (),
-        }
-  {
-  }
+  GlobalStateGuard ();
   GlobalStateGuard (const GlobalStateGuard &) = delete;
   GlobalStateGuard &operator= (const GlobalStateGuard &) = delete;
   GlobalStateGuard (GlobalStateGuard &&) = delete;
   GlobalStateGuard &operator= (GlobalStateGuard &&) = delete;
 
-  ~GlobalStateGuard ()
-  {
-    Workouts::setFtp (m_ftp);
-    Workouts::setMaxHeartRate (m_maxHeartRate);
-  }
+  ~GlobalStateGuard ();
 
 private:
   Workouts::PowerType m_ftp;
@@ -189,22 +114,13 @@ private:
 export class SettingsSandboxGuard
 {
 public:
-  SettingsSandboxGuard ()
-  {
-    QSettings::setPath (QSettings::IniFormat, QSettings::UserScope,
-                        m_tempDir.path ());
-  }
+  SettingsSandboxGuard ();
   SettingsSandboxGuard (const SettingsSandboxGuard &) = delete;
   SettingsSandboxGuard &operator= (const SettingsSandboxGuard &) = delete;
   SettingsSandboxGuard (SettingsSandboxGuard &&) = delete;
   SettingsSandboxGuard &operator= (SettingsSandboxGuard &&) = delete;
 
-  ~SettingsSandboxGuard ()
-  {
-    QSettings::setPath (QSettings::IniFormat, QSettings::UserScope,
-                        QStandardPaths::writableLocation (
-                            QStandardPaths::GenericConfigLocation));
-  }
+  ~SettingsSandboxGuard ();
 
 private:
   QTemporaryDir m_tempDir;
@@ -221,7 +137,7 @@ export class ZoneColorsFixture
 public:
   ZoneColorsFixture () = default;
 
-  ZoneColors &zoneColors () noexcept { return m_zoneColors; }
+  ZoneColors &zoneColors () noexcept;
 
 private:
   // Declaration order is intentional: the settings resolve to a file inside
@@ -316,215 +232,89 @@ export class MainWindowFixture
 public:
   MainWindowFixture () = default;
 
-  MainWindowUI &window () noexcept { return m_window; }
-  const MainWindowUI &window () const noexcept { return m_window; }
-  Workouts::Workout *workout () noexcept
-  { return MainWindowUITests::workout (m_window); }
-  const Workouts::Workout *workout () const noexcept
-  { return MainWindowUITests::workout (m_window); }
+  // Test-only observability accessors for the fixture's window and its
+  // widgets; all defined in the module implementation unit.
+  MainWindowUI &window () noexcept;
+  const MainWindowUI &window () const noexcept;
+  Workouts::Workout *workout () noexcept;
+  const Workouts::Workout *workout () const noexcept;
 
-  QTreeView *treeView () noexcept
-  { return MainWindowUITests::treeView (m_window); }
-  WorkoutModel *treeModel () noexcept
-  { return MainWindowUITests::treeModel (m_window); }
-  WorkoutView *workoutView () noexcept
-  { return MainWindowUITests::workoutView (m_window); }
-  QStackedWidget *panelStack () noexcept
-  { return MainWindowUITests::panelStack (m_window); }
-  QComboBox *workoutTypeBox () noexcept
-  { return MainWindowUITests::workoutTypeBox (m_window); }
-  QComboBox *intensityUnitBox () noexcept
-  { return MainWindowUITests::intensityUnitBox (m_window); }
-  QComboBox *durationUnitBox () noexcept
-  { return MainWindowUITests::durationUnitBox (m_window); }
-  QSpinBox *capacitySpinBox () noexcept
-  { return MainWindowUITests::ftpSpinBox (m_window); }
-  QLabel *capacityLabel () noexcept
-  { return MainWindowUITests::capacityLabel (m_window); }
-  QSpinBox *intensityValue () noexcept
-  { return MainWindowUITests::intensityValue (m_window); }
-  QDoubleSpinBox *durationValue () noexcept
-  { return MainWindowUITests::durationValue (m_window); }
-  QSpinBox *subIntervalIntensity () noexcept
-  { return MainWindowUITests::subIntervalIntensity (m_window); }
-  QDoubleSpinBox *subIntervalDuration () noexcept
-  { return MainWindowUITests::subIntervalDuration (m_window); }
-  QPushButton *addSubIntervalButton () noexcept
-  { return MainWindowUITests::addSubIntervalButton (m_window); }
-  QPushButton *removeSubIntervalButton () noexcept
-  { return MainWindowUITests::removeSubIntervalButton (m_window); }
-  QListView *subIntervalList () noexcept
-  { return MainWindowUITests::subIntervalList (m_window); }
-  QComboBox *repeatBegin () noexcept
-  { return MainWindowUITests::repeatBegin (m_window); }
-  QComboBox *repeatEnd () noexcept
-  { return MainWindowUITests::repeatEnd (m_window); }
-  QSpinBox *repeatTimes () noexcept
-  { return MainWindowUITests::repeatTimes (m_window); }
-  QPushButton *addRepeatButton () noexcept
-  { return MainWindowUITests::addRepeatButton (m_window); }
-  QPushButton *removeRepeatButton () noexcept
-  { return MainWindowUITests::removeRepeatButton (m_window); }
-  QListView *repeatList () noexcept
-  { return MainWindowUITests::repeatList (m_window); }
-  QAction *removeIntervalAction () noexcept
-  { return MainWindowUITests::removeIntervalAction (m_window); }
+  QTreeView *treeView () noexcept;
+  WorkoutModel *treeModel () noexcept;
+  WorkoutView *workoutView () noexcept;
+  QStackedWidget *panelStack () noexcept;
+  QComboBox *workoutTypeBox () noexcept;
+  QComboBox *intensityUnitBox () noexcept;
+  QComboBox *durationUnitBox () noexcept;
+  QSpinBox *capacitySpinBox () noexcept;
+  QLabel *capacityLabel () noexcept;
+  QSpinBox *intensityValue () noexcept;
+  QDoubleSpinBox *durationValue () noexcept;
+  QSpinBox *subIntervalIntensity () noexcept;
+  QDoubleSpinBox *subIntervalDuration () noexcept;
+  QPushButton *addSubIntervalButton () noexcept;
+  QPushButton *removeSubIntervalButton () noexcept;
+  QListView *subIntervalList () noexcept;
+  QComboBox *repeatBegin () noexcept;
+  QComboBox *repeatEnd () noexcept;
+  QSpinBox *repeatTimes () noexcept;
+  QPushButton *addRepeatButton () noexcept;
+  QPushButton *removeRepeatButton () noexcept;
+  QListView *repeatList () noexcept;
+  QAction *removeIntervalAction () noexcept;
 
-  QLineEdit *workoutNameEdit () noexcept
-  { return MainWindowUITests::workoutNameEdit (m_window); }
-  QPlainTextEdit *workoutNotesEdit () noexcept
-  { return MainWindowUITests::workoutNotesEdit (m_window); }
-  QLabel *statDurationLabel () noexcept
-  { return MainWindowUITests::statDurationLabel (m_window); }
-  QLabel *statTssLabel () noexcept
-  { return MainWindowUITests::statTssLabel (m_window); }
-  QLabel *statIntensityFactorLabel () noexcept
-  { return MainWindowUITests::statIntensityFactorLabel (m_window); }
+  QLineEdit *workoutNameEdit () noexcept;
+  QPlainTextEdit *workoutNotesEdit () noexcept;
+  QLabel *statDurationLabel () noexcept;
+  QLabel *statTssLabel () noexcept;
+  QLabel *statIntensityFactorLabel () noexcept;
 
-  QAction *newAction () noexcept
-  { return m_window.findChild<QAction *> ("newAction"); }
-  QAction *addIntervalAction () noexcept
-  { return m_window.findChild<QAction *> ("addIntervalAction"); }
-  QAction *openAction () noexcept
-  { return m_window.findChild<QAction *> ("openAction"); }
-  QAction *saveAction () noexcept
-  { return m_window.findChild<QAction *> ("saveAction"); }
-  QAction *saveAsAction () noexcept
-  { return m_window.findChild<QAction *> ("saveAsAction"); }
+  QAction *newAction () noexcept;
+  QAction *addIntervalAction () noexcept;
+  QAction *openAction () noexcept;
+  QAction *saveAction () noexcept;
+  QAction *saveAsAction () noexcept;
 
-  Workouts::voidReturn loadWorkout (Workouts::Workout workout)
-  { return MainWindowUITests::loadWorkout (m_window, std::move (workout)); }
+  Workouts::voidReturn loadWorkout (Workouts::Workout workout);
 
-  void openFile (const std::optional<QString> &selectedFile)
-  { MainWindowUITests::openFile (m_window, selectedFile); }
+  void openFile (const std::optional<QString> &selectedFile);
 
-  void saveFileAs (const std::optional<QString> &selectedFile)
-  { MainWindowUITests::saveFileAs (m_window, selectedFile); }
+  void saveFileAs (const std::optional<QString> &selectedFile);
 
-  void save () { MainWindowUITests::saveFile (m_window); }
+  void save ();
 
-  QString fileName () const { return MainWindowUITests::fileName (m_window); }
-  IntensityBasis intensityBasis () const
-  { return MainWindowUITests::intensityBasis (m_window); }
+  QString fileName () const;
+  IntensityBasis intensityBasis () const;
 
   // The name filter the save dialog builds for the current workout.
-  QString saveFileFilter () const noexcept
-  { return MainWindowUITests::saveFileFilter (m_window); }
+  QString saveFileFilter () const noexcept;
 
-  bool selectRow (const QModelIndex &index)
-  {
-    if (!index.isValid () || treeView () == nullptr
-        || treeView ()->selectionModel () == nullptr)
-      {
-        return false;
-      }
-    treeView ()->selectionModel ()->select (index,
-                                            QItemSelectionModel::ClearAndSelect
-                                                | QItemSelectionModel::Rows);
-    return true;
-  }
+  bool selectRow (const QModelIndex &index);
 
-  bool selectInterval (const std::vector<std::size_t> &path)
-  {
-    if (path.empty () || workout () == nullptr || treeModel () == nullptr)
-      {
-        return false;
-      }
-    if (!workout ()->intervalAt (path))
-      {
-        return false;
-      }
+  bool selectInterval (const std::vector<std::size_t> &path);
 
-    // Intervals hang below the workout root row (the single top-level
-    // row), so the walk starts under it.
-    QModelIndex index = treeModel ()->index (0, 0);
-    if (!index.isValid ())
-      {
-        return false;
-      }
-    for (const auto row : path)
-      {
-        if (row > static_cast<std::size_t> (std::numeric_limits<int>::max ()))
-          {
-            return false;
-          }
-        index = treeModel ()->index (static_cast<int> (row), 0, index);
-        if (!index.isValid ())
-          {
-            return false;
-          }
-      }
-    return selectRow (index);
-  }
+  bool selectIntensityUnit (Workouts::IntensityUnit unit);
 
-  bool selectIntensityUnit (Workouts::IntensityUnit unit)
-  {
-    if (intensityUnitBox () == nullptr)
-      {
-        return false;
-      }
-    const int index{ intensityUnitIndex (*intensityUnitBox (), unit) };
-    if (index < 0)
-      {
-        return false;
-      }
-    intensityUnitBox ()->setCurrentIndex (index);
-    return true;
-  }
-
-  bool selectDurationUnit (bool inMinutes)
-  {
-    if (durationUnitBox () == nullptr)
-      {
-        return false;
-      }
-    const int index{ durationUnitBox ()->findData (inMinutes ? 1 : 0) };
-    if (index < 0)
-      {
-        return false;
-      }
-    durationUnitBox ()->setCurrentIndex (index);
-    return true;
-  }
+  bool selectDurationUnit (bool inMinutes);
 
   const Workouts::Interval *
-  interval (const std::vector<std::size_t> &path) const
-  {
-    if (workout () == nullptr)
-      {
-        return nullptr;
-      }
-    const auto result{ workout ()->intervalAt (path) };
-    return result ? result.value () : nullptr;
-  }
+  interval (const std::vector<std::size_t> &path) const;
 
-  std::vector<std::size_t> selectedPath () const
-  { return MainWindowUITests::selectedPath (m_window); }
-  NodeType selectedNodeType () const
-  { return MainWindowUITests::selectedNodeType (m_window); }
+  std::vector<std::size_t> selectedPath () const;
+  NodeType selectedNodeType () const;
 
-  ModalDialogResult switchWorkoutType (QDialogButtonBox::StandardButton button)
-  {
-    return withModalDialogResponder (
-        button, [this] { workoutTypeBox ()->setCurrentIndex (1); });
-  }
+  ModalDialogResult
+  switchWorkoutType (QDialogButtonBox::StandardButton button);
 
   // Triggers the New action while a modal responder answers its
   // confirmation dialog (if one appears).
-  ModalDialogResult startNewWorkout (QDialogButtonBox::StandardButton button)
-  {
-    return withModalDialogResponder (button,
-                                     [this] { newAction ()->trigger (); });
-  }
+  ModalDialogResult startNewWorkout (QDialogButtonBox::StandardButton button);
 
-  const std::vector<QPushButton *> &zoneColorButtons () const noexcept
-  { return MainWindowUITests::zoneColorButtons (m_window); }
+  const std::vector<QPushButton *> &zoneColorButtons () const noexcept;
 
-  void applyZoneColor (qsizetype zoneIndex, const QColor &color)
-  { MainWindowUITests::applyZoneColor (m_window, zoneIndex, color); }
+  void applyZoneColor (qsizetype zoneIndex, const QColor &color);
 
-  QColor zoneColor (qsizetype zoneIndex) const noexcept
-  { return MainWindowUITests::zoneColor (m_window, zoneIndex); }
+  QColor zoneColor (qsizetype zoneIndex) const noexcept;
 
 private:
   // Declaration order is intentional: the settings sandbox is active before
