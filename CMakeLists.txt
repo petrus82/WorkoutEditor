@@ -11,9 +11,6 @@ project(workouteditor
   LANGUAGES CXX
 )
 
-# Add required libraries
-## find_package(GarminFit REQUIRED)
-
 # Configuration switches
 ## Build tests
 set(TESTING ON)
@@ -45,8 +42,7 @@ endif()
 qt_standard_project_setup()
 
 # Set source files
-## module files (listed explicitly; add ${CMAKE_CURRENT_BINARY_DIR}/config.cppm
-## here if the commented-out file(GENERATE) block below is re-enabled)
+## module files
 set(MODULE_FILES
   src/color.cppm
   src/mainwindow.cppm
@@ -60,9 +56,7 @@ set(MODULE_FILES
 )
 message("Module files: ${MODULE_FILES}")
 
-file (GLOB SOURCE_FILES
-  src/main.cpp
-)
+set(SOURCE_FILES src/main.cpp)
 
 set(BASE_DIRS
   ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -113,29 +107,15 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   workoutlib::workoutlib
 )
 
-# Generate config.cppm
-# file(GENERATE
-#     OUTPUT "editorconfig.cppm"
-#     CONTENT 
-#         "
-#         export module config;
-#         import std;
-#         export constexpr const bool TESTING = $<IF:$<STREQUAL:${TESTING},ON>,true,false>;
-#         "
-# )
-
 # Testing
 if(TESTING)
 
-file (GLOB TEST_FILES
-  src/tests/main_tests.cpp      
-)
-
-## test module files (UiTests only; the app and Tests targets don't need them)
+## test module files (registered suites; the app target doesn't need them)
 set(TEST_MODULE_FILES
   src/tests/axis_tests.cppm
   src/tests/file_workflow_tests.cppm
   src/tests/fixture_tests.cppm
+  src/tests/library_tests.cppm
   src/tests/repeat_tests.cppm
   src/tests/runner_tests.cppm
   src/tests/settings_tests.cppm
@@ -145,35 +125,15 @@ set(TEST_MODULE_FILES
   src/tests/workout_type_tests.cppm
 )
 
+# Single test binary: custom macro-free test registry (testregistry + suite
+# modules), no gtest, no moc. Runs offscreen for headless UI tests; the
+# library tests run under the same QApplication but need no display.
 add_executable(Tests
-  ${TEST_FILES}
+  src/tests/tests_main.cpp
 )
 target_sources(Tests
   PUBLIC
-    ${TEST_FILES}
-  PUBLIC
-    FILE_SET CXX_MODULES
-    BASE_DIRS ${BASE_DIRS}
-    FILES ${MODULE_FILES}
-)
-
-target_link_libraries(Tests PUBLIC
-  Qt6::Core
-  Qt6::Gui
-  Qt6::Widgets
-  workoutlib::workoutlib
-  gtest
-)
-
-# UI test binary: custom macro-free test registry (testregistry + ui_tests
-# modules), no gtest, no moc. Uses MODULE_FILES (the app modules) plus the
-# test modules from TEST_MODULE_FILES.
-add_executable(UiTests
-  src/tests/ui_tests_main.cpp
-)
-target_sources(UiTests
-  PUBLIC
-    src/tests/ui_tests_main.cpp
+    src/tests/tests_main.cpp
   PUBLIC
     FILE_SET CXX_MODULES
     BASE_DIRS ${BASE_DIRS}
@@ -181,7 +141,7 @@ target_sources(UiTests
       ${MODULE_FILES}
       ${TEST_MODULE_FILES}
 )
-target_link_libraries(UiTests PUBLIC
+target_link_libraries(Tests PUBLIC
   Qt6::Core
   Qt6::Gui
   Qt6::Widgets
@@ -198,28 +158,19 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT ENABLE_SANITIZERS)
   message("Enabling test coverage flags for Clang")
   target_compile_options(Tests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
   target_link_options(Tests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
-  target_compile_options(UiTests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
-  target_link_options(UiTests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
 endif()
 
-# Sanitizer flags for test binaries (Clang only)
+# Sanitizer flags for the test binary (Clang only)
 if(ENABLE_SANITIZERS)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(WARNING "ENABLE_SANITIZERS is only supported with Clang; ignoring.")
   else()
-    message("Enabling ASan/UBSan/LSan for test binaries")
+    message("Enabling ASan/UBSan/LSan for the test binary")
     target_compile_options(Tests PRIVATE
       -fsanitize=address,undefined
       -fno-omit-frame-pointer
       -fno-sanitize-recover=address)
     target_link_options(Tests PRIVATE
-      -fsanitize=address,undefined
-      -fno-omit-frame-pointer)
-    target_compile_options(UiTests PRIVATE
-      -fsanitize=address,undefined
-      -fno-omit-frame-pointer
-      -fno-sanitize-recover=address)
-    target_link_options(UiTests PRIVATE
       -fsanitize=address,undefined
       -fno-omit-frame-pointer)
   endif()
@@ -228,19 +179,16 @@ endif()
 # Copy additional files into build tree
 # file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/testfiles/" DESTINATION ${CMAKE_BINARY_DIR})
 
-# Sanitizer runtime settings shared by both test binaries. Note: manual runs
-# without these env vars get UBSan's recover mode (report + continue); ASan
-# still aborts regardless.
+# Sanitizer runtime settings for the test binary. Note: manual runs without
+# these env vars get UBSan's recover mode (report + continue); ASan still
+# aborts regardless.
 set(SANITIZER_ENVIRONMENT
   "ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:abort_on_error=0;UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
 
 if(ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   # Sanitizer builds: fail fast on any UB detection; no coverage dependency.
-  add_test(NAME LibraryTests COMMAND Tests)
-  set_tests_properties(LibraryTests PROPERTIES
-    ENVIRONMENT "${SANITIZER_ENVIRONMENT}")
-  add_test(NAME UiTests COMMAND UiTests -platform offscreen)
-  set_tests_properties(UiTests PROPERTIES
+  add_test(NAME Tests COMMAND Tests -platform offscreen)
+  set_tests_properties(Tests PROPERTIES
     ENVIRONMENT "${SANITIZER_ENVIRONMENT}")
 else()
   # Coverage is produced by the separate `coverage_target` ninja target (see
@@ -248,17 +196,12 @@ else()
   # build targets, and add_test has no DEPENDS keyword, so no linkage is set
   # here; run `ninja coverage_target` for lcov data.
   #
-  # Both test binaries are coverage-instrumented in this configuration.
-  # Point every run's profile file into the build directory with a distinct
-  # name per binary: ctest runs (from any working directory) never drop
-  # profraw files into the source tree, and the two binaries cannot
-  # overwrite each other's profile data.
-  add_test(NAME LibraryTests COMMAND Tests)
-  set_tests_properties(LibraryTests PROPERTIES
-    ENVIRONMENT "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/default.profraw")
-  add_test(NAME UiTests COMMAND UiTests -platform offscreen)
-  set_tests_properties(UiTests PROPERTIES
-    ENVIRONMENT "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/ui_tests.profraw")
+  # The test binary is coverage-instrumented in this configuration. Point its
+  # profile file into the build directory: ctest runs (from any working
+  # directory) never drop profraw files into the source tree.
+  add_test(NAME Tests COMMAND Tests -platform offscreen)
+  set_tests_properties(Tests PROPERTIES
+    ENVIRONMENT "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/tests.profraw")
 endif()
 
 # Get test coverage data (disabled in sanitizer builds)

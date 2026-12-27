@@ -13,8 +13,7 @@
 find_program(LLVM_PROFDATA_EXECUTABLE llvm-profdata REQUIRED)
 find_program(LLVM_COV_EXECUTABLE llvm-cov REQUIRED)
 
-set(COVERAGE_RAW_FILE     "${CMAKE_BINARY_DIR}/default.profraw")
-set(UI_TESTS_RAW_FILE     "${CMAKE_BINARY_DIR}/ui_tests.profraw")
+set(COVERAGE_RAW_FILE     "${CMAKE_BINARY_DIR}/tests.profraw")
 set(COVERAGE_DATA_FILE    "${CMAKE_BINARY_DIR}/default.profdata")
 set(COVERAGE_OUT          "${CMAKE_BINARY_DIR}/lcov.info")
 set(PRODUCTION_COVERAGE_OUT "${CMAKE_BINARY_DIR}/production_lcov.info")
@@ -22,21 +21,19 @@ set(PRODUCTION_REPORT_OUT   "${CMAKE_BINARY_DIR}/production_coverage.txt")
 # Only direct production module units: exclude src/tests and WorkoutLib.
 set(PRODUCTION_SOURCE_REGEX "${CMAKE_CURRENT_SOURCE_DIR}/src/[^/]+\\.cppm$")
 
-# Run both test binaries with LLVM_PROFILE_FILE set so instrumentation writes
-# profraw data into the build directory. UiTests runs offscreen (no display).
+# Run the test binary with LLVM_PROFILE_FILE set so instrumentation writes
+# profraw data into the build directory. It runs offscreen (no display).
 add_custom_target(coverage_run_tests
-    COMMAND ${CMAKE_COMMAND} -E env LLVM_PROFILE_FILE=${COVERAGE_RAW_FILE} $<TARGET_FILE:Tests>
-    COMMAND ${CMAKE_COMMAND} -E env LLVM_PROFILE_FILE=${UI_TESTS_RAW_FILE} $<TARGET_FILE:UiTests> -platform offscreen
+    COMMAND ${CMAKE_COMMAND} -E env LLVM_PROFILE_FILE=${COVERAGE_RAW_FILE} $<TARGET_FILE:Tests> -platform offscreen
     WORKING_DIRECTORY "${CMAKE_BINARY_DIR}"
     VERBATIM
 )
 
-# Merge the raw profiles into profdata.
+# Merge the raw profile into profdata.
 add_custom_target(coverage_merge
     DEPENDS coverage_run_tests
     COMMAND "${LLVM_PROFDATA_EXECUTABLE}" merge --sparse
             "${COVERAGE_RAW_FILE}"
-            "${UI_TESTS_RAW_FILE}"
             -o "${COVERAGE_DATA_FILE}"
     BYPRODUCTS "${COVERAGE_DATA_FILE}"
     VERBATIM
@@ -49,19 +46,16 @@ add_custom_target(coverage_export
     COMMAND "${LLVM_COV_EXECUTABLE}" export
         --format=lcov
         --object=$<TARGET_FILE:Tests>
-        --object=$<TARGET_FILE:UiTests>
         --instr-profile=${COVERAGE_DATA_FILE}
         > ${COVERAGE_OUT}
     COMMAND "${LLVM_COV_EXECUTABLE}" export
         --format=lcov
         --object=$<TARGET_FILE:Tests>
-        --object=$<TARGET_FILE:UiTests>
         --instr-profile=${COVERAGE_DATA_FILE}
         --include-filename-regex=${PRODUCTION_SOURCE_REGEX}
         > ${PRODUCTION_COVERAGE_OUT}
     COMMAND "${LLVM_COV_EXECUTABLE}" report
         --object=$<TARGET_FILE:Tests>
-        --object=$<TARGET_FILE:UiTests>
         --instr-profile=${COVERAGE_DATA_FILE}
         --show-branch-summary
         --include-filename-regex=${PRODUCTION_SOURCE_REGEX}

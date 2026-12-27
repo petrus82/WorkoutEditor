@@ -43,7 +43,7 @@ export void registerRunnerTests ()
 
           std::string output;
           const int status{
-            runWithOutput (localRegistry, { "UiTests" }, output),
+            runWithOutput (localRegistry, { "Tests" }, output),
           };
           checks.checkEq (status, 1, "failing tests produce a nonzero status");
           checks.checkTrue (output.contains ("[PASS] passing"),
@@ -105,7 +105,7 @@ export void registerRunnerTests ()
 
           std::string output;
           const int status{
-            runWithOutput (localRegistry, { "UiTests" }, output),
+            runWithOutput (localRegistry, { "Tests" }, output),
           };
           checks.checkEq (status, 1,
                           "fatal failures produce a nonzero status");
@@ -153,8 +153,7 @@ export void registerRunnerTests ()
           int status{
             runWithOutput (
                 localRegistry,
-                { "UiTests", "-platform", "alpha", "--filter", "beta" },
-                output),
+                { "Tests", "-platform", "alpha", "--filter", "beta" }, output),
           };
           checks.checkEq (status, 0, "explicit filter run succeeds");
           checks.checkTrue (output.contains ("[PASS] beta"),
@@ -162,14 +161,14 @@ export void registerRunnerTests ()
           checks.checkTrue (!output.contains ("[PASS] alpha"),
                             "Qt option values are not test filters");
 
-          status = runWithOutput (localRegistry,
-                                  { "UiTests", "--filter=alpha" }, output);
+          status = runWithOutput (localRegistry, { "Tests", "--filter=alpha" },
+                                  output);
           checks.checkEq (status, 0, "equals-form filter succeeds");
           checks.checkTrue (output.contains ("[PASS] alpha")
                                 && !output.contains ("[PASS] beta"),
                             "equals-form filter selects one test");
 
-          status = runWithOutput (localRegistry, { "UiTests", "--", "alpha" },
+          status = runWithOutput (localRegistry, { "Tests", "--", "alpha" },
                                   output);
           checks.checkEq (status, 0, "positional separator filter succeeds");
           checks.checkTrue (
@@ -178,19 +177,18 @@ export void registerRunnerTests ()
               "positional arguments after separator are filters");
 
           status = runWithOutput (
-              localRegistry, { "UiTests", "--filter", "-platform" }, output);
+              localRegistry, { "Tests", "--filter", "-platform" }, output);
           checks.checkEq (status, 1, "option-like filter value is accepted");
           checks.checkTrue (output.contains ("No tests match"),
                             "option-like filter value is not reparsed");
 
-          status = runWithOutput (
-              localRegistry, { "UiTests", "--filter", "missing" }, output);
+          status = runWithOutput (localRegistry,
+                                  { "Tests", "--filter", "missing" }, output);
           checks.checkEq (status, 1, "no matching tests fails");
           checks.checkTrue (output.contains ("No tests match"),
                             "no-match diagnostic is reported");
 
-          status
-              = runWithOutput (localRegistry, { "UiTests", "alpha" }, output);
+          status = runWithOutput (localRegistry, { "Tests", "alpha" }, output);
           checks.checkEq (status, 2,
                           "ambiguous positional argument is rejected");
           checks.checkTrue (output.contains ("unexpected positional argument"),

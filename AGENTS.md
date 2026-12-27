@@ -1,18 +1,18 @@
 # AGENTS.md
 
-Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. One executable (`workouteditor`) plus two test binaries: `Tests` (gtest) and `UiTests` (custom macro-free registry, no gtest).
+Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. One executable (`workouteditor`) plus one test binary: `Tests` (custom macro-free registry, no gtest).
 
 ## Build & test
 
 - Configure: `cmake --preset "Clang Debug Build"` (or `"GCC Debug Build"`) — writes to `build/`.
 - Build: `ninja -C build`
-- Run tests: `./build/Tests` and `./build/UiTests -platform offscreen` (UiTests needs offscreen for headless runs). ctest targets: `LibraryTests` (Tests) and `UiTests` — `ctest -R LibraryTests` / `ctest -R UiTests` in `build/`.
-- Single test: gtest uses `./build/Tests --gtest_filter=WorkoutViewTests.CalculateBlockEnds`; UiTests uses positional substring filters, e.g. `./build/UiTests -platform offscreen intensityUnitConversion`.
+- Run tests: `./build/Tests -platform offscreen` (offscreen for headless UI runs). ctest target: `Tests` — `ctest -R Tests` in `build/`.
+- Single test: substring filters via `--filter <name>` or positional arguments after `--`, e.g. `./build/Tests -platform offscreen -- intensityUnitConversion`.
 
 ## Modules & code layout
 
-- App C++ lives in C++ module units (`src/*.cppm`); `src/main.cpp` is the app's only non-module TU. Entry point: `MainWindowUI` in `src/mainwindow.cppm`. The test binaries have their own non-module entry points (`src/tests/main_tests.cpp`, `src/tests/ui_tests_main.cpp`) and module units under `src/tests/`.
-- Modules: `mainwindow`, `workoutmodel`, `workoutview`, `workoutcommon`, `qobjectptr`, `Qt` (`src/qtadapter.cppm`), `signal`; test modules `testregistry` and `ui_tests`.
+- App C++ lives in C++ module units (`src/*.cppm`); `src/main.cpp` is the app's only non-module TU. Entry point: `MainWindowUI` in `src/mainwindow.cppm`. The test binary has its own non-module entry point (`src/tests/tests_main.cpp`) and module units under `src/tests/`.
+- Modules: `mainwindow`, `workoutmodel`, `workoutview`, `workoutcommon`, `qobjectptr`, `Qt` (`src/qtadapter.cppm`), `signal`; test modules `testregistry`, `library_tests` and `ui_tests`.
 - Tests reach into private members via `friend class` declarations in the module under test — `WorkoutViewTests` (in `workoutview`) and `MainWindowUITests` (in `mainwindow`). Test classes must keep these exact names.
 
 ## Static analysis
@@ -27,7 +27,6 @@ Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. One ex
 ## External dependencies
 
 - `workoutlib` is a git submodule at `external/WorkoutLib` (remote: github.com/petrus82/workoutlib, depends on GarminFit; its own `AGENTS.md` applies there). The editor builds it from source via `add_subdirectory` — no install step; change library behavior there, then commit, push the submodule, and update the parent's gitlink. The system-installed copy (`/usr/lib/cmake/workoutlib`) is only a fallback when the submodule checkout is missing.
-- gtest is linked as a plain system library (`-lgtest`, headers in `/usr/include/gtest`) — there is no `find_package(gtest)`; don't add one.
 - `import std` works only with the experimental gate set in `cmake/stdlib-modules.cmake`. If CMake updates and you get "Experimental `import std` support not enabled", run `python extract_uuid.py` and update the `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` UUID for your CMake version in that file.
 
 ## Toolchain quirks
@@ -39,5 +38,5 @@ Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. One ex
 
 ## Coverage
 
-- Clang-only (and not in sanitizer builds): `Tests` and `UiTests` are built with `-fprofile-instr-generate -fcoverage-mapping`.
-- Coverage data: build the custom target `coverage_target` (`ninja -C build coverage_target`) — it runs both test binaries (profile files `default.profraw` for Tests, `ui_tests.profraw` for UiTests), merges with `llvm-profdata`, and exports `lcov.info` via `llvm-cov` in `build/`. `ctest` does not depend on this target — run it explicitly to refresh `lcov.info`.
+- Clang-only (and not in sanitizer builds): `Tests` is built with `-fprofile-instr-generate -fcoverage-mapping`.
+- Coverage data: build the custom target `coverage_target` (`ninja -C build coverage_target`) — it runs the test binary (profile file `tests.profraw`), merges with `llvm-profdata`, and exports `lcov.info` via `llvm-cov` in `build/`. `ctest` does not depend on this target — run it explicitly to refresh `lcov.info`.

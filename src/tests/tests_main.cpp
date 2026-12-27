@@ -1,6 +1,7 @@
 import std;
 import Qt;
 import testregistry;
+import library_tests;
 import ui_tests;
 
 int main (int argc, char **argv)
@@ -15,6 +16,7 @@ int main (int argc, char **argv)
   QTemporaryDir settingsSandbox;
   QSettings::setPath (QSettings::IniFormat, QSettings::UserScope,
                       settingsSandbox.path ());
+  registerLibraryTests ();
   registerUiTests ();
   return testing::Registry::instance ().run (argc, argv);
 }
