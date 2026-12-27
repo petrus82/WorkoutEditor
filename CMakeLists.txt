@@ -62,6 +62,13 @@ message("Module files: ${MODULE_FILES}")
 set(SOURCE_FILES
   src/color.cpp
   src/mainwindow.cpp
+  src/mainwindow_editing.cpp
+  src/mainwindow_file.cpp
+  src/mainwindow_repeat.cpp
+  src/mainwindow_selection.cpp
+  src/mainwindow_units.cpp
+  src/mainwindow_zone_colors.cpp
+  src/mainwindowuitests.cpp
   src/settings.cpp
   src/workoutmodel.cpp
   src/workoutview.cpp
