@@ -61,6 +61,7 @@ message("Module files: ${MODULE_FILES}")
 ## interfaces too, so TEST_SOURCE_FILES pulls in SOURCE_FILES as well.
 set(SOURCE_FILES
   src/color.cpp
+  src/mainwindow.cpp
   src/settings.cpp
   src/workoutmodel.cpp
   src/workoutview.cpp
@@ -70,6 +71,10 @@ set(SOURCE_FILES
 ## test module implementations (added as the test modules are split).
 set(TEST_SOURCE_FILES
   src/tests/tests_main.cpp
+  src/tests/fixture_tests.cpp
+  src/tests/library_tests.cpp
+  src/tests/runner_tests.cpp
+  src/tests/workout_type_tests.cpp
   ${SOURCE_FILES}
 )
 
