@@ -71,9 +71,13 @@ set(SOURCE_FILES
 ## test module implementations (added as the test modules are split).
 set(TEST_SOURCE_FILES
   src/tests/tests_main.cpp
+  src/tests/axis_tests.cpp
+  src/tests/file_workflow_tests.cpp
   src/tests/fixture_tests.cpp
   src/tests/library_tests.cpp
+  src/tests/repeat_tests.cpp
   src/tests/runner_tests.cpp
+  src/tests/settings_tests.cpp
   src/tests/workout_type_tests.cpp
   ${SOURCE_FILES}
 )
