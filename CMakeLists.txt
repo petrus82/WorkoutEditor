@@ -30,7 +30,7 @@ set(CMAKE_AUTORCC ON)
 # and the clang-tidy CLI find the build.
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Test)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets)
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/WorkoutLib/CMakeLists.txt")
   add_subdirectory(external/WorkoutLib)
 else()
@@ -145,7 +145,6 @@ target_link_libraries(Tests PUBLIC
   Qt6::Core
   Qt6::Gui
   Qt6::Widgets
-  Qt6::Test
   workoutlib::workoutlib
 )
 
