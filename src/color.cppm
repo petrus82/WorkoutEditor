@@ -19,22 +19,8 @@ const QColor defaultZone5{ Qt::yellow };
 const QColor defaultZone6{ Qt::red };
 const QColor defaultZone7{ Qt::darkMagenta };
 
-[[nodiscard]] QColor defaultZoneColor (Workouts::PWZ powerZone)
-{
-  switch (powerZone)
-    {
-    case Workouts::PWZ::P1: return defaultZone1;
-    case Workouts::PWZ::P2: return defaultZone2;
-    case Workouts::PWZ::P3: return defaultZone3;
-    case Workouts::PWZ::P4: return defaultZone4;
-    case Workouts::PWZ::P5: return defaultZone5;
-    case Workouts::PWZ::P6: return defaultZone6;
-    case Workouts::PWZ::P7: return defaultZone7;
-    }
-  // PWZ is an unscoped uint8 enum; values outside P1..P7 cannot occur in
-  // practice (files with invalid zones are rejected at open time)
-  std::unreachable();
-}
+// Defined in the module implementation unit.
+[[nodiscard]] QColor defaultZoneColor (Workouts::PWZ powerZone);
 
 const QStringList zoneRanges = {
   QString ("0\%-%1\%").arg (Workouts::pwZone.Z1.second),
@@ -73,36 +59,19 @@ public:
   // Key prefix of the per-zone color entries; the zone number is appended.
   static constexpr std::string_view zoneColorKeyPrefix{ "colors/zone/" };
 
-  explicit ZoneColors (QSettings &settings) : m_settings{ settings } {}
+  // Defined in the module implementation unit.
+  explicit ZoneColors (QSettings &settings);
 
   // The storage key of a zone's color. Public so tests can write raw
   // (malformed) entries and verify the fallback behaviour.
-  [[nodiscard]] static QString zoneColorKey (Workouts::PWZ powerZone)
-  {
-    return QString::fromUtf8 (zoneColorKeyPrefix.data (),
-                              zoneColorKeyPrefix.size ())
-           + QString::number (std::to_underlying (powerZone));
-  }
+  [[nodiscard]] static QString zoneColorKey (Workouts::PWZ powerZone);
 
   // The saved color for the zone; the default palette color when nothing
   // valid is stored.
-  [[nodiscard]] QColor getZoneColor (Workouts::PWZ powerZone) const
-  {
-    const auto stored{ m_settings.value (zoneColorKey (powerZone)) };
-    if (!stored.isValid ())
-      {
-        return Colors::defaultZoneColor (powerZone);
-      }
-    const auto color{ QColor::fromString (stored.toString ()) };
-    return color.isValid () ? color : Colors::defaultZoneColor (powerZone);
-  }
+  [[nodiscard]] QColor getZoneColor (Workouts::PWZ powerZone) const;
 
   // Stores the zone's color, synced to disk so a later instance reads it back.
-  void setZoneColor (Workouts::PWZ powerZone, const QColor &color) const
-  {
-    m_settings.setValue (zoneColorKey (powerZone), color.name ());
-    m_settings.sync ();
-  }
+  void setZoneColor (Workouts::PWZ powerZone, const QColor &color) const;
 
 private:
   // Non-owning wrapper: the reference is non-null by construction and never

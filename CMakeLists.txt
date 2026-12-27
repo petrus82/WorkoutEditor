@@ -56,7 +56,19 @@ set(MODULE_FILES
 )
 message("Module files: ${MODULE_FILES}")
 
-set(SOURCE_FILES src/main.cpp)
+## Module implementation units for the app modules: definitions of the
+## functions declared in MODULE_FILES. The test binary compiles the app module
+## interfaces too, so TEST_SOURCE_FILES pulls in SOURCE_FILES as well.
+set(SOURCE_FILES
+  src/color.cpp
+)
+
+## Test sources: entry point + app module implementations (SOURCE_FILES) +
+## test module implementations (added as the test modules are split).
+set(TEST_SOURCE_FILES
+  src/tests/tests_main.cpp
+  ${SOURCE_FILES}
+)
 
 set(BASE_DIRS
   ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -74,14 +86,12 @@ if (LTO_SUPPORTED AND CMAKE_BUILD_TYPE MATCHES Release)
 endif()
 
 qt_add_executable(${PROJECT_NAME}
-    ${SOURCE_FILES}
+  src/main.cpp
+  ${SOURCE_FILES}
 )
 
 target_sources(${PROJECT_NAME}
 PUBLIC
-  ${SOURCE_FILES}
-
-PUBLIC  
   FILE_SET CXX_MODULES
   BASE_DIRS ${BASE_DIRS}
   FILES ${MODULE_FILES}
@@ -129,11 +139,9 @@ set(TEST_MODULE_FILES
 # modules), no gtest, no moc. Runs offscreen for headless UI tests; the
 # library tests run under the same QApplication but need no display.
 add_executable(Tests
-  src/tests/tests_main.cpp
+  ${TEST_SOURCE_FILES}
 )
 target_sources(Tests
-  PUBLIC
-    src/tests/tests_main.cpp
   PUBLIC
     FILE_SET CXX_MODULES
     BASE_DIRS ${BASE_DIRS}
