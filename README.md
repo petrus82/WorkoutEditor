@@ -1,88 +1,123 @@
-# CMake C++ Clang Template
+# WorkoutEditor
 
-Template for C++ project for use with Visual Studio Code, clang, CMake with lldb debugger and code coverage analysis. This was created for linux.
+A Qt 6 desktop application for creating and editing cycling training sessions ("workouts"). It reads and writes Garmin FIT, Wahoo PLAN, ERG and MRC files through the [workoutlib](external/WorkoutLib) library and visualizes a workout as an interactive power chart with power-zone bands.
 
-Hopefully this will get you around all the fighting with cmake to support `import std` and C++20-modules.
+The codebase is written in C++23 with C++20 modules (`import std` included), built with CMake and Ninja.
 
-This sets up a starting point to have a C++ project ready in VSCode to debug and compile.
+## Features
 
-Recommended packages:
-- [ ] clang or gcc
-- [ ] vscode
-- [ ] cmake
-- [ ] [CMake Tools extension](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cmake-tools)
-- [ ] [clangd extension](https://marketplace.visualstudio.com/items?itemName=llvm-vs-code-extensions.vscode-clangd) for clang-format and clangd
-- [ ] [LLDB DAP extension](https://marketplace.visualstudio.com/items?itemName=llvm-vs-code-extensions.lldb-dap) for debugging
-- [ ] [Coverage Gutters extension](https://marketplace.visualstudio.com/items?itemName=ryanluker.vscode-coverage-gutters) for test coverage analysis
+### Workout editing
 
-## HowTo
-- [ ] Clone Repo
-- [ ] Add source files to the [/src](src/) directory
-- [ ] Add test files into [src/tests](src/tests/)
+- Workout-wide **power or heart-rate basis** with a capacity value: FTP in watts, or maximum heart rate in bpm.
+- Intensity units: absolute watts, %FTP and power zones (P1–P7) in power mode; bpm, %max HR and heart-rate zones (H1–H5) in heart-rate mode. Duration is entered in seconds or minutes (display-only conversion; the model stores seconds).
+- **Top-level intervals** with independent low and high intensity targets, **nested sub-intervals** at any depth, and **repeats** with begin/end anchors and a repeat count.
+- Workout statistics: duration, TSS and intensity factor (the latter two stay placeholders while the library cannot compute them).
+- Every data mutation marks the workout dirty; the save actions are enabled exactly when unsaved changes exist on top of workout input.
 
-### Modify [CMakeLists.txt](/CMakeLists.txt)
-- [ ] Change project name
-- [ ] Choose your cmake_minimum_required. You will have more modern features if you choose a more modern version, but you will loose compatibility with older versions.
-- [ ] Add the source files to `MODULE_FILES` section
-- [ ] Add required libraries using `find_package(my_library)` 
-- [ ] Add `my_library` to 
-    ```
-    target_link_libraries(${PROJECT_NAME} PUBLIC
-        ...
-        my_library
-    )
-    ```
-- [ ] Add `my_library` to 
-    ```
-    target_link_libraries(Testing PUBLIC
-        ...
-        my_library
-    )
-    ```
+### File handling
 
-- [ ] Change `TEST_FILES` variable to include all your test files
-- [ ] If required, modify config.cppm section:
-    ```
-        // use result of CMake variable:
-        export constexpr const bool TESTING = $<IF:$<STREQUAL:${TESTING},ON>,true,false>;
+- Open and save `.fit`, `.plan`, `.erg` and `.mrc` files.
+- The save dialog offers exactly the formats the current workout content can be written to: FIT and PLAN always; ERG only for power-only workouts without %FTP entries; MRC only for power-only workouts without absolute watts. Heart-rate, power-zone and mixed-power workouts are limited to FIT and PLAN.
+- Save targets are completed with the selected format's file extension when the typed name carries none; replacing an existing file is confirmed before it is overwritten.
+- ERG and MRC cannot store differing low and high intensity targets: a save to one of those formats asks whether to change the file format, save with the low values, save with the high values, or cancel.
 
-        // define a setting
-        export constexpr std::string_view SETTING {"My Setting"};
-    ```
+### Interface and persistence
 
-    Config settings can be used like this: 
-    ```
-    import config;
-    ...
-    if constexpr(TESTING == true)
-    {
-        do_stuff();
-    }
+- Three-panel layout: workout tree (left), interactive power chart (center), workout and interval property panels (right).
+- Power-zone colors are clickable and persisted; window geometry and state are restored on the next start. Both persist through `QSettings` (INI format, user scope).
 
-    ```
+## Requirements
 
-## CMakePresets
+- CMake ≥ 4.4 and Ninja
+- Clang ≥ 22 (tested with 23) or GCC 16
+- Qt 6 (Core, Gui, Widgets)
+- Garmin FIT C++ SDK (headers; required by workoutlib)
+- libmd (required by workoutlib)
+- The workoutlib submodule (`external/WorkoutLib`, remote: `github.com/petrus82/workoutlib`) is built from source via `add_subdirectory` — no install step. A system-installed `workoutlib` package is only a fallback for checkouts without the submodule.
 
-Add new build options like a Release build in the [CMakePresets.json](CMakePresets.json). If you need another compiler, create a new toolchain file like in [cmake/clang-toolchain.cmake](cmake/clang-toolchain.cmake) and add a new section in [CMakePresets.json](CMakePresets.json).
+workoutlib's own test suite additionally needs gtest and Java with the SDK's `FitCSVTool.jar`; those are not needed to build the editor.
 
-## Debugging
+## Building
 
-This templates defaults to the ldap debugger. To use it, you need the [LLDB CAP Extension](https://marketplace.visualstudio.com/items?itemName=llvm-vs-code-extensions.lldb-dap). Modify [launch.json](.vscode/launch.json) if you want to use another debugger.
+```bash
+git submodule update --init          # fresh clone without the submodule
+cmake --preset "Clang Debug Build"   # or "GCC Debug Build"
+ninja -C build
+```
+
+The executable is `build/workouteditor`.
+
+Presets:
+
+| Preset | Build dir | Notes |
+| --- | --- | --- |
+| `Clang Debug Build` | `build/` | clang++, `-stdlib=libstdc++` |
+| `GCC Debug Build` | `build/` | g++ 16 |
+| `Clang Debug Sanitizers` | `build-asan/` | ASan/UBSan/LSan for the test binary; coverage disabled |
+
+LTO is only enabled for Release builds.
+
+## Tests
+
+A single `Tests` binary with a custom macro-free test registry (no gtest). Run it offscreen for headless UI tests:
+
+```bash
+./build/Tests -platform offscreen                    # all tests
+./build/Tests -platform offscreen -- intensityUnitConversion   # substring filter
+ctest -R Tests                                       # via ctest
+```
+
+The suites cover the test registry and fixtures themselves, the workout library bindings, the UI flow (open/save/new, dirty tracking, save filters), low/high target editing and the save guard, repeats, axis rendering, workout-type changes and settings.
+
+## Coverage
+
+Clang builds only (and not in sanitizer builds): the `Tests` binary is instrumented with `-fprofile-instr-generate -fcoverage-mapping`.
+
+```bash
+ninja -C build coverage_target
+```
+
+This runs the test binary, merges the profiles and exports `build/lcov.info` (plus a production-only report) via `llvm-cov`. `ctest` does not depend on this target — run it explicitly to refresh the coverage data. For the VS Code Coverage Gutters extension: base dir `build`, report file `lcov.info`.
+
+## Project structure
+
+```
+src/                      app module interface units (*.cppm) and implementation units (*.cpp)
+  main.cpp                the app's only non-module translation unit
+  mainwindow*.cpp         concern-based implementation units (file, editing, units, repeat, selection, zone colors)
+  workoutmodel            tree model and view data
+  workoutview             the power chart view
+  color, settings         zone colors and persisted settings wrappers
+  qobjectptr, qtadapter   Qt ownership and module adapter helpers
+  signal, workoutcommon   shared enums and utilities
+src/tests/                test module units, fixtures and the test entry point (tests_main.cpp)
+external/WorkoutLib/      workoutlib submodule
+cmake/                    toolchains, std-module gate and coverage helpers
+```
+
+Module conventions:
+
+- `.cppm` interface units hold declarations and data; `.cpp` implementation units (first line `module X;`) hold the function definitions, each with a Doxygen comment.
+- An implementation unit cannot `import` its own module; it re-imports everything its bodies use (imports are not transitive). Templates, concepts, constexpr data and enums stay in the `.cppm`.
+- CMake wiring: app implementation units go in `SOURCE_FILES`, test implementation units in `TEST_SOURCE_FILES` (which also pulls in `SOURCE_FILES`, because `Tests` compiles the app module interfaces).
+- Tests reach into private members via `friend class` declarations — `WorkoutViewTests` (in `workoutview`) and `MainWindowUITests` (in `mainwindow`). Test classes keep these exact names.
+
+## Code style and static analysis
+
+- `.clang-format` is the authoritative formatting configuration; format modified C++ files before committing: `clang-format -i <files>`.
+- `.clang-tidy` defines the check set (`clang-analyzer-*`, `cppcoreguidelines-*`, `performance-*`, `readability-*`); clangd reads the same file, so the checks stay a single source of truth. Run `clang-tidy -p build <file>` (one invocation per file) against the build compilation database — `clangd --check` can crash on module units.
+- Conventions the checks enforce: no magic numbers (named constants; tests reuse `PowerValues`, `HeartRateValues` and `StatisticsValues` from the fixtures), `std::expected` for fallible operations, and span indexing via `Workouts::spanAt` (C++26's `std::span::at()` is unavailable).
+
+## Development environment
+
+The repository carries a `.vscode/` setup for Visual Studio Code: the CMake Tools extension, the clangd extension (reads `.clangd` and the `build/` compilation database), the LLDB DAP extension for debugging (`launch.json`) and Coverage Gutters for coverage analysis.
 
 ## Troubleshooting
 
-### No config.cppm
+### Error: Experimental `import std` support not enabled
 
-Execute `touch CMakeLists.txt`in the projects main directory and run cmake build process again.
+CMake hides `import std` behind an experimental gate whose UUID changes between versions. Run `python extract_uuid.py` and update `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` in `cmake/stdlib-modules.cmake` for your CMake version.
 
-### Where is the code coverage data?
+### Toolchain paths
 
-- [ ] Make sure the coverage_target has been run by setting the Build Target to `all` and hit the `coverage_target` Build symbol in the CMake Tool Extension panel in the `Project Outline` Section.
-- [ ] The coverage data is only generated if you have actually run the tests after the coverage_target has been build. Make sure this has been done.
-- [ ] Right click on the vscode status bar and check if the Coverage Gutters Extension is visible. Click on `Watch` on the status bar and open a source file in the editor. That should display the coverage in the status bar together with colored borders in the editor to indicate the covered code lines.
-
-### Error: Experimental \`import std\` support not enabled
-
-If you run into this error, your CMake version likely has changed. CMake hides the ability to use `import std;` behind an experimental gate. Every couple of versions the uuid of the `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` variable has to be changed to the currently required value. 
-
-To get a list of uuid's for the current CMake versions, run `python extract_uuid.py`and change [cmake/stdlib-modules.cmake](cmake/stdlib-modules.cmake) for your current cmake version.
+The clang toolchain (`cmake/clang-toolchain.cmake`) uses `-stdlib=libstdc++` (libc++ has namespace issues with `import std`) and hardcodes the `/usr/lib/libstdc++.modules.json` path; the GCC toolchain hardcodes a GCC 16 path. Changing the compiler version may require patching those paths.
