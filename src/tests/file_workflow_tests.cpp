@@ -527,7 +527,7 @@ void registerFileWorkflowTests ()
           editEnablesSave ("an intensity edit",
                            [&fixture]
                              {
-                               fixture.intensityValue ()->setValue (
+                               fixture.intensityValueLow ()->setValue (
                                    editedIntensityPercentFtp);
                              });
           editEnablesSave ("a duration edit",

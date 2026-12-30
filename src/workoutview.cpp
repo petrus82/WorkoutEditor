@@ -11,6 +11,27 @@ import qobjectptr;
 using namespace Colors;
 using namespace Workouts;
 
+namespace
+{
+// Converts 100 % onto the zone percentage scale.
+constexpr double percentScale{ 100.0 };
+
+// The upper percentage bound of a power zone in watts: the library's zone
+// table (pwZone.Z1..Z7, a const rather than constexpr global) indexed by the
+// zone's underlying value (P1..P7 are 1..7).
+double zoneUpperWatts (Workouts::PWZ zone, double ftp)
+{
+  const std::array<std::uint8_t, Colors::powerZoneCount> upperPercents{
+    Workouts::pwZone.Z1.second, Workouts::pwZone.Z2.second,
+    Workouts::pwZone.Z3.second, Workouts::pwZone.Z4.second,
+    Workouts::pwZone.Z5.second, Workouts::pwZone.Z6.second,
+    Workouts::pwZone.Z7.second,
+  };
+  const auto upperPercent{ upperPercents.at (std::to_underlying (zone) - 1) };
+  return static_cast<double> (upperPercent) * ftp / percentScale;
+}
+} // namespace
+
 /**
  * @brief Constructs the workout plot view and builds its axis-range controls.
  *
@@ -543,18 +564,12 @@ void WorkoutView::paintIntervals (QPainter &painter)
           const double x0 = getX (xStart);
           const double x1 = getX (xStart + minutes);
           const double yTop = getY (watt);
-          if (selected != nullptr && &subInterval == selected)
-            {
-              QPen pen (Qt::white);
-              pen.setWidth (3);
-              painter.setPen (pen);
-            }
-          else
-            {
-              painter.setPen (Qt::lightGray);
-            }
+          const bool isSelected
+              = selected != nullptr && &subInterval == selected;
+          setIntervalPen (painter, isSelected);
           painter.setBrush (fill);
           painter.drawRect (QRectF (x0, yTop, x1 - x0, getY (0) - yTop));
+          paintIntensityBand (painter, subInterval, isSelected, x0, x1);
           xStart += minutes;
           if (isEndOfBlock (blocks, ++block))
             {
@@ -615,9 +630,10 @@ bool WorkoutView::isEndOfBlock (std::span<std::ptrdiff_t> blocks,
  *
  * @param pos The cursor position in widget coordinates.
  * @return The interval whose rectangle (from its cumulative start to the
- *         next sub-interval, from its intensity down to the baseline)
- *         contains @p pos, or nullptr when the position misses every
- *         interval or no workout is set.
+ *         next sub-interval, from the higher of its low and high targets
+ *         down to the baseline — the drawn band included) contains @p pos,
+ *         or nullptr when the position misses every interval or no workout
+ *         is set.
  */
 const Interval *WorkoutView::intervalAt (const QPointF &pos) const
 {
@@ -634,7 +650,12 @@ const Interval *WorkoutView::intervalAt (const QPointF &pos) const
           const double minutes = intervalDuration (subInterval);
           const double x0 = getX (xStart);
           const double x1 = getX (xStart + minutes);
-          const double y0 = getY (intervalIntensity (subInterval));
+          // The hit area covers the drawn band: the higher of the low and
+          // high targets, so clicks above the base rectangle still select.
+          const double topWatts
+              = std::max (intervalIntensity (subInterval),
+                          intervalIntensity (subInterval, Level::High));
+          const double y0 = getY (topWatts);
           const double y1 = getY (0);
 
           if ((pos.x () >= x0 && pos.x () < x1)
@@ -755,21 +776,168 @@ double WorkoutView::intervalDuration (const Interval &interval)
 }
 
 /**
- * @brief The interval's intensity in watts, zero when unavailable.
+ * @brief The interval's intensity in watts at a target level.
  *
  * @param interval The interval to measure.
- * @return Its watt intensity; 0.0 when FTP is unset or the conversion is
- *         unsupported, so plotting draws at zero height instead of crashing.
+ * @param level The target level to convert; defaults to Low in the call sites.
+ * @return Its watt intensity at @p level; 0.0 when FTP is unset or the
+ *         conversion is unsupported, so plotting draws at zero height
+ *         instead of crashing.
  */
-double WorkoutView::intervalIntensity (const Interval &interval)
+double WorkoutView::intervalIntensity (const Interval &interval,
+                                       Workouts::Level level)
 {
-  if (const auto watts{ interval.getIntensity ().getWatts () }; watts)
+  if (const auto watts{ interval.getIntensity ().getWatts (level) }; watts)
     {
       return static_cast<double> (*watts);
     }
   // FTP unset or unsupported conversion: draw at zero height instead of
   // crashing.
   return 0.0;
+}
+
+/**
+ * @brief Splits a low-to-high watt band into its power-zone slices.
+ *
+ * @param lowWatts The band's lower bound in watts.
+ * @param highWatts The band's upper bound in watts.
+ * @param ftp The FTP the zone boundaries scale with.
+ * @return One slice per crossed power zone, from the band's lower to its
+ *         upper bound: every slice spans from the band's lower bound or the
+ *         previous zone's upper bound to the band's upper bound or the zone's
+ *         upper bound. Zone 7 (> 150 %FTP) has no upper bound, so its slice
+ *         reaches the band's upper bound. The bounds are ordered internally,
+ *         so swapped inputs yield the same slices; the result is empty
+ *         without an FTP or an empty band.
+ */
+std::vector<IntensityBandSegment>
+WorkoutView::calculateIntensityBandSegments (double lowWatts, double highWatts,
+                                             double ftp)
+{
+  std::vector<IntensityBandSegment> segments{};
+  if (ftp <= 0.0)
+    {
+      return segments;
+    }
+  const double bandLow{ std::min (lowWatts, highWatts) };
+  const double bandHigh{ std::max (lowWatts, highWatts) };
+  if (bandHigh <= bandLow)
+    {
+      return segments;
+    }
+  const std::array<Workouts::PWZ, Colors::powerZoneCount> zones{
+    Workouts::PWZ::P1, Workouts::PWZ::P2, Workouts::PWZ::P3, Workouts::PWZ::P4,
+    Workouts::PWZ::P5, Workouts::PWZ::P6, Workouts::PWZ::P7,
+  };
+  double previousUpperWatts{ 0.0 };
+  for (const auto zone : zones)
+    {
+      // Zone 7 is open-ended above 150 %FTP: its slice reaches the band's
+      // upper bound instead of the 254 % table value.
+      const double upperWatts
+          = zone == Workouts::PWZ::P7 ? bandHigh : zoneUpperWatts (zone, ftp);
+      const double fromWatts{ std::max (bandLow, previousUpperWatts) };
+      const double toWatts{ std::min (bandHigh, upperWatts) };
+      if (toWatts > fromWatts)
+        {
+          segments.push_back (
+              IntensityBandSegment{ zone, fromWatts, toWatts });
+        }
+      previousUpperWatts = upperWatts;
+    }
+  return segments;
+}
+
+/**
+ * @brief Draws the low-to-high band of one interval.
+ *
+ * @param painter The painter to draw with.
+ * @param subInterval The interval whose band is drawn.
+ * @param selected Whether the interval is selected.
+ * @param xLeft Left edge of the interval's column in widget coordinates.
+ * @param xRight Right edge of the interval's column in widget coordinates.
+ * @post Each crossed power zone renders as a translucent slice of its zone
+ *       color between the low and high targets, and the whole band is
+ *       outlined with the interval's selection pen. Heart-rate intensities,
+ *       equal targets, a missing watt conversion, a missing FTP and an empty
+ *       band draw nothing.
+ */
+void WorkoutView::paintIntensityBand (QPainter &painter,
+                                      const Interval &subInterval,
+                                      bool selected, double xLeft,
+                                      double xRight)
+{
+  const auto &intensity{ subInterval.getIntensity () };
+  // Heart-rate intensities have no power-zone band: their unit values start
+  // at the library's heart-rate offset.
+  if (std::to_underlying (intensity.getType ()) >= heartRateOffset)
+    {
+      return;
+    }
+  // Equal targets are a single value: there is no band between them.
+  if (intensity.getTarget (Level::Low) == intensity.getTarget (Level::High))
+    {
+      return;
+    }
+  const auto lowWatts{ intensity.getWatts (Level::Low) };
+  const auto highWatts{ intensity.getWatts (Level::High) };
+  if (!lowWatts || !highWatts)
+    {
+      return;
+    }
+  const auto ftp
+      = static_cast<double> (Workouts::TrainingData::instance ().getFtp ());
+  if (ftp <= 0.0)
+    {
+      return;
+    }
+  const auto segments
+      = calculateIntensityBandSegments (*lowWatts, *highWatts, ftp);
+  if (segments.empty ())
+    {
+      return;
+    }
+  // Each crossed zone renders in its own color, translucent over the plot
+  // background, so the band stays readable against the solid base.
+  for (const auto &segment : segments)
+    {
+      QColor fill{ m_zoneColors.getZoneColor (segment.zone) };
+      fill.setAlpha (bandFillAlpha);
+      painter.setBrush (fill);
+      painter.setPen (Qt::NoPen);
+      painter.drawRect (
+          QRectF (xLeft, getY (segment.toWatts), xRight - xLeft,
+                  getY (segment.fromWatts) - getY (segment.toWatts)));
+    }
+  // The whole band is outlined with the interval's selection pen.
+  const double bandTopY{ getY (static_cast<double> (*highWatts)) };
+  const double bandBottomY{ getY (static_cast<double> (*lowWatts)) };
+  painter.setBrush (Qt::NoBrush);
+  setIntervalPen (painter, selected);
+  painter.drawRect (
+      QRectF (xLeft, bandTopY, xRight - xLeft, bandBottomY - bandTopY));
+}
+
+/**
+ * @brief Sets an interval rectangle's pen.
+ *
+ * @param painter The painter to set the pen on.
+ * @param selected Whether the interval is selected.
+ * @post A thick white pen for the selected interval, the light-gray default
+ *       otherwise.
+ */
+void WorkoutView::setIntervalPen (QPainter &painter, bool selected)
+{
+  if (selected)
+    {
+      QPen pen (Qt::white);
+      pen.setWidth (selectedPenWidth);
+      painter.setPen (pen);
+    }
+  else
+    {
+      painter.setPen (Qt::lightGray);
+    }
 }
 
 /**
@@ -1081,6 +1249,23 @@ bool WorkoutView::isBottomEdgeBand (const QPointF &position) const
 std::vector<std::ptrdiff_t>
 WorkoutViewTests::testCalculateBlockEnds (const Workouts::Repeats &repeats)
 { return WorkoutView::calculateBlockEnds (repeats); }
+
+/**
+ * @brief Test-only observability accessor: the band's zone slices.
+ *
+ * @param lowWatts The band's lower bound in watts.
+ * @param highWatts The band's upper bound in watts.
+ * @param ftp The FTP the zone boundaries scale with.
+ * @return The power-zone slices WorkoutView would compute for the band;
+ *         empty without an FTP or an empty band.
+ */
+std::vector<IntensityBandSegment>
+WorkoutViewTests::testIntensityBandSegments (double lowWatts, double highWatts,
+                                             double ftp)
+{
+  return WorkoutView::calculateIntensityBandSegments (lowWatts, highWatts,
+                                                      ftp);
+}
 
 /**
  * @brief Test-only observability accessor: the view's selected interval.

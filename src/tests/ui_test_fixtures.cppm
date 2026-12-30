@@ -157,42 +157,43 @@ export struct ModalDialogResult
   QString text{};
 };
 
-// Runs an action that may open a modal dialog while two stack-owned timers
-// handle the expected response and a watchdog. Both timers are stopped and
-// destroyed on every exit path, including exceptions.
-export template <typename Action>
-ModalDialogResult
-withModalDialogResponder (QDialogButtonBox::StandardButton button,
-                          Action &&action)
+// Shared engine of the modal responders: runs the action while the action
+// timer answers the first modal dialog through the button the resolver
+// returns, and the watchdog closes any dialog still open afterwards. Both
+// timers are stopped and destroyed on every exit path, including exceptions.
+// Exported rather than internal: the responders below are templates the
+// test implementation units instantiate, so the engine must be visible to
+// them (anonymous-namespace definitions are not).
+template <typename ButtonResolver, typename Action>
+ModalDialogResult runModalDialogResponder (ButtonResolver &&resolveButton,
+                                           Action &&action)
 {
   QTimer actionTimer;
   QTimer watchdog;
   ModalDialogResult result;
 
-  QObject::connect (
-      &actionTimer, &QTimer::timeout,
-      [&]
-        {
-          auto *widget{ QApplication::activeModalWidget () };
-          auto *box{ qobject_cast<QMessageBox *> (widget) };
-          if (box == nullptr)
-            {
-              return;
-            }
-          result.dialogSeen = true;
-          result.text = box->text ();
-          auto *buttonBox{ box->findChild<QDialogButtonBox *> () };
-          auto *buttonWidget
-              = buttonBox == nullptr ? nullptr : buttonBox->button (button);
-          if (buttonWidget == nullptr)
-            {
-              result.failed = true;
-              box->reject ();
-              return;
-            }
-          result.clicked = true;
-          buttonWidget->click ();
-        });
+  QObject::connect (&actionTimer, &QTimer::timeout,
+                    [&]
+                      {
+                        auto *widget{ QApplication::activeModalWidget () };
+                        auto *box{ qobject_cast<QMessageBox *> (widget) };
+                        if (box == nullptr)
+                          {
+                            return;
+                          }
+                        result.dialogSeen = true;
+                        result.text = box->text ();
+                        auto *buttonWidget = std::forward<ButtonResolver> (
+                            resolveButton) (*box);
+                        if (buttonWidget == nullptr)
+                          {
+                            result.failed = true;
+                            box->reject ();
+                            return;
+                          }
+                        result.clicked = true;
+                        buttonWidget->click ();
+                      });
   QObject::connect (
       &watchdog, &QTimer::timeout,
       [&]
@@ -225,6 +226,50 @@ withModalDialogResponder (QDialogButtonBox::StandardButton button,
   return result;
 }
 
+// Runs an action that may open a modal dialog while two stack-owned timers
+// handle the expected response (the standard button) and a watchdog. Any
+// dialog still open when the action returns is closed by the watchdog.
+export template <typename Action>
+ModalDialogResult
+withModalDialogResponder (QDialogButtonBox::StandardButton button,
+                          Action &&action)
+{
+  return runModalDialogResponder (
+      [button] (QMessageBox &box) -> QAbstractButton *
+        {
+          auto *buttonBox{ box.findChild<QDialogButtonBox *> () };
+          return buttonBox == nullptr ? nullptr : buttonBox->button (button);
+        },
+      std::forward<Action> (action));
+}
+
+// Runs an action that may open a modal dialog whose answer is a custom
+// (non-standard) button: the responder clicks the button whose text matches.
+export template <typename Action>
+ModalDialogResult withModalDialogResponderForText (std::string_view buttonText,
+                                                   Action &&action)
+{
+  return runModalDialogResponder (
+      [buttonText] (QMessageBox &box) -> QAbstractButton *
+        {
+          auto *buttonBox{ box.findChild<QDialogButtonBox *> () };
+          if (buttonBox == nullptr)
+            {
+              return nullptr;
+            }
+          const auto expected{ QString::fromUtf8 (buttonText) };
+          for (auto *candidate : buttonBox->buttons ())
+            {
+              if (candidate->text () == expected)
+                {
+                  return candidate;
+                }
+            }
+          return nullptr;
+        },
+      std::forward<Action> (action));
+}
+
 /** Owns a stack window and restores process-global capacity state afterward.
  */
 export class MainWindowFixture
@@ -248,7 +293,8 @@ public:
   QComboBox *durationUnitBox () noexcept;
   QSpinBox *capacitySpinBox () noexcept;
   QLabel *capacityLabel () noexcept;
-  QSpinBox *intensityValue () noexcept;
+  QSpinBox *intensityValueLow () noexcept;
+  QSpinBox *intensityValueHigh () noexcept;
   QDoubleSpinBox *durationValue () noexcept;
   QSpinBox *subIntervalIntensity () noexcept;
   QDoubleSpinBox *subIntervalDuration () noexcept;
@@ -288,6 +334,14 @@ public:
 
   // The name filter the save dialog builds for the current workout.
   QString saveFileFilter () const noexcept;
+
+  // The differing-targets flag: true while the two target spinboxes hold
+  // different values.
+  bool intensityTargetsDiffer () const noexcept;
+
+  // Injects the answer of the low/high save question, so tests drive the
+  // collapse-and-save outcomes without opening the dialog.
+  void setLowHighChoicePrompt (std::function<LowHighSaveChoice ()> prompt);
 
   bool selectRow (const QModelIndex &index);
 

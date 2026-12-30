@@ -25,6 +25,17 @@ export enum class SaveFileFormat : std::uint8_t
   Mrc,
 };
 
+// The user's answer when a save target cannot store differing low and high
+// intensity targets: switch to a compatible format (FIT/PLAN), collapse every
+// target to the low value, collapse to the high value, or cancel the save.
+export enum class LowHighSaveChoice : std::uint8_t
+{
+  ChangeFormat,
+  UseLow,
+  UseHigh,
+  Cancel,
+};
+
 export class MainWindowUI : public QMainWindow
 {
   friend class MainWindowUITests;
@@ -160,7 +171,51 @@ private:
 
   static QString saveFormatFilterText (SaveFileFormat format);
 
+  // The name filter restricted to the formats that store a single intensity
+  // target: FIT and PLAN always support low/high pairs, ERG and MRC never do.
+  static QString compatibleSaveFileFilter ();
+
+  static QString saveFiltersFor (std::span<const SaveFileFormat> formats);
+
+  // The modal save dialog: one filter entry set, the current file name
+  // preselected.
+  // @return The selected file, or nullopt when the dialog is cancelled.
+  std::optional<QString> openSaveFileDialog (const QString &nameFilter);
+
   void saveFileAsSelected (const std::optional<QString> &selectedFile);
+
+  // --- Low/high intensity target save guard ---
+
+  // Tests whether a save target needs the low/high choice: ERG and MRC cannot
+  // store differing low and high targets, and only ask when the editor's low
+  // and high targets currently differ (m_intensityTargetsDiffer).
+  bool needsLowHighChoice (const std::filesystem::path &file) const;
+
+  // Asks the user how to continue when the target cannot store the differing
+  // targets: change the file format, save with the low values, save with the
+  // high values, or cancel.
+  LowHighSaveChoice askLowHighSaveChoice ();
+
+  // Applies the user's choice: ChangeFormat reopens the save dialog limited
+  // to FIT/PLAN and hands the result to saveFileAsSelected; UseLow/UseHigh
+  // collapse every interval's targets to the chosen level (the in-memory
+  // workout is modified) and let the caller proceed with the save; Cancel
+  // aborts.
+  // @return true when the caller should proceed with saving to the original
+  //         target file.
+  bool applyLowHighSaveChoice (LowHighSaveChoice choice);
+
+  // Shared guard for the save and save-as paths: resolves the choice when the
+  // target needs it, otherwise lets the save proceed.
+  bool resolveLowHighSaveChoice (const std::filesystem::path &file);
+
+  // Collapses every interval's (sub-intervals included) differing targets to
+  // the chosen level in the in-memory workout, refreshes the views and the
+  // panel inputs, and marks the change dirty.
+  void collapseIntensityTargets (Workouts::Level level);
+
+  static void collapseIntervalTargets (Workouts::Interval &interval,
+                                       Workouts::Level level);
 
   // --- File validation ---
 
@@ -280,7 +335,17 @@ private:
 
   std::optional<Workouts::Interval *> selectedInterval ();
 
-  void onIntensityChanged (int value);
+  // Writes the low target spinbox to the selected interval. Raising the low
+  // value above the high spinbox raises the high value with it, so the high
+  // target never falls below the low one; the differing-targets flag follows
+  // the two spinbox values.
+  void onIntensityLowChanged (int value);
+
+  // Writes the high target spinbox to the selected interval. Lowering the
+  // high value below the low spinbox lowers the low value with it, so the
+  // high target never falls below the low one; the differing-targets flag
+  // follows the two spinbox values.
+  void onIntensityHighChanged (int value);
 
   // Duration is display-only: the model always stores seconds. Switching
   // the unit converts the shown values (45 s <-> 0.75 min).
@@ -420,7 +485,8 @@ private:
   QSpinBox *m_ftpSpinBox{ nullptr };
   QComboBox *m_intensityUnitBox{ nullptr };
   QComboBox *m_durationUnitBox{ nullptr };
-  QSpinBox *m_intensityValue{ nullptr };
+  QSpinBox *m_intensityValueLow{ nullptr };
+  QSpinBox *m_intensityValueHigh{ nullptr };
   QDoubleSpinBox *m_durationValue{ nullptr };
   QSpinBox *m_subIntervalIntensity{ nullptr };
   QDoubleSpinBox *m_subIntervalDuration{ nullptr };
@@ -471,6 +537,16 @@ private:
   // Suppresses capacity write-back while the spinbox is rebound to the
   // other basis (FTP <-> max heart rate).
   bool m_rebindingCapacity{ false };
+  // The low and high intensity targets currently differ: set when the two
+  // target spinboxes hold different values (population and edits), reset when
+  // a new workout is adopted. Drives the save guard for formats that cannot
+  // store low/high pairs.
+  bool m_intensityTargetsDiffer{ false };
+  // The modal question behind the low/high save guard; injected by tests to
+  // answer the guard without a dialog.
+  std::function<LowHighSaveChoice ()> m_lowHighChoicePrompt{
+    [this] { return askLowHighSaveChoice (); }
+  };
   // Whole-workout intensity basis and the unit the intensity fields last
   // displayed (needed to convert the sub-interval input on unit changes).
   IntensityBasis m_intensityBasis{ IntensityBasis::Power };
@@ -549,7 +625,24 @@ public:
 
   static QComboBox *durationUnitBox (MainWindowUI &window);
 
-  static QSpinBox *intensityValue (MainWindowUI &window);
+  // The interval panel's low and high target spinboxes.
+  static QSpinBox *intensityValueLow (MainWindowUI &window);
+
+  static QSpinBox *intensityValueHigh (MainWindowUI &window);
+
+  // The differing-targets flag: true while the two target spinboxes hold
+  // different values.
+  static bool intensityTargetsDiffer (const MainWindowUI &window);
+
+  // Injection hook for the low/high save question: replaces the modal
+  // question with a fixed answer, so tests drive the collapse-and-save
+  // outcomes without opening a dialog.
+  static void
+  setLowHighChoicePrompt (MainWindowUI &window,
+                          std::function<LowHighSaveChoice ()> prompt);
+
+  // The name filter the compatible-format save dialog builds (FIT and PLAN).
+  static QString compatibleSaveFileFilter ();
 
   static QDoubleSpinBox *durationValue (MainWindowUI &window);
 

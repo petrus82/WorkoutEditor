@@ -3,6 +3,7 @@ module mainwindow;
 import std;
 import Qt;
 import workoutlib;
+import filehandling;
 import workoutmodel;
 import workoutcommon;
 import workoutview;
@@ -120,6 +121,9 @@ MainWindowUI::adoptWorkout (std::unique_ptr<Workouts::Workout> openedWorkout,
   clearIntervalSelection ();
   m_workout = std::move (openedWorkout);
   m_fileName = std::move (fileName);
+  // The new workout has no selected interval yet, so no differing targets
+  // are on display; the flag follows the next populated selection.
+  m_intensityTargetsDiffer = false;
   // An adopted workout is either freshly opened or freshly created: both
   // start without unsaved changes.
   markClean ();
@@ -239,9 +243,11 @@ void MainWindowUI::markClean ()
 /**
  * @brief Saves the current workout to its file, or asks for one first.
  *
- * @post Without a file association saveFileAs runs instead. On a successful
- *       save the clean state is marked; on failure a critical error dialog
- *       reports the reason and the workout stays dirty.
+ * @post Without a file association saveFileAs runs instead. When the file's
+ *       format cannot store differing low and high targets, the user is asked
+ *       how to continue before anything is written. On a successful save the
+ *       clean state is marked; on failure a critical error dialog reports the
+ *       reason and the workout stays dirty.
  */
 void MainWindowUI::saveFile ()
 {
@@ -252,6 +258,10 @@ void MainWindowUI::saveFile ()
     }
 
   std::filesystem::path file (m_fileName.toStdString ());
+  if (!resolveLowHighSaveChoice (file))
+    {
+      return;
+    }
   if (auto retVal{ m_workout->saveFile (file) }; !retVal)
     {
       QMessageBox::critical (
@@ -275,14 +285,31 @@ void MainWindowUI::saveFile ()
  */
 void MainWindowUI::saveFileAs ()
 {
+  const auto selectedFile{ openSaveFileDialog (saveFileFilter ()) };
+  if (selectedFile)
+    {
+      saveFileAsSelected (selectedFile);
+    }
+}
+
+/**
+ * @brief Opens the modal save dialog and returns the chosen file.
+ *
+ * @param nameFilter The dialog's name filter; one entry per offered format.
+ * @return The selected file, or nullopt when the dialog is cancelled or the
+ *         selection is empty. The dialog starts in the documents directory
+ *         and preselects the current file name when there is one.
+ */
+std::optional<QString>
+MainWindowUI::openSaveFileDialog (const QString &nameFilter)
+{
   const auto defaultDir
       = QStandardPaths::writableLocation (QStandardPaths::DocumentsLocation);
 
   QFileDialog dialog (this, QObject::tr ("Save workout as"));
   dialog.setFileMode (QFileDialog::AnyFile);
   dialog.setAcceptMode (QFileDialog::AcceptMode::AcceptSave);
-  // Only the formats the workout can actually be written to are offered.
-  dialog.setNameFilter (saveFileFilter ());
+  dialog.setNameFilter (nameFilter);
   dialog.setDirectory (defaultDir);
   if (!m_fileName.isEmpty ())
     {
@@ -294,9 +321,10 @@ void MainWindowUI::saveFileAs ()
       const auto fileName{ dialog.selectedFiles ().value (0) };
       if (!fileName.isEmpty ())
         {
-          saveFileAsSelected (std::optional<QString>{ fileName });
+          return std::optional<QString>{ fileName };
         }
     }
+  return std::nullopt;
 }
 
 /**
@@ -334,9 +362,35 @@ std::vector<SaveFileFormat> MainWindowUI::allowedSaveFormats () const
  *         Qt's multi-filter separator ";;".
  */
 QString MainWindowUI::saveFileFilter () const
+{ return saveFiltersFor (allowedSaveFormats ()); }
+
+/**
+ * @brief Builds the name filter of the formats that store single targets.
+ *
+ * @return The FIT and PLAN filter entries joined with Qt's multi-filter
+ *         separator; those are the only formats that support low/high
+ *         intensity pairs, so a save target needing the low/high choice is
+ *         redirected to them.
+ */
+QString MainWindowUI::compatibleSaveFileFilter ()
+{
+  return saveFiltersFor (std::array<SaveFileFormat, 2>{
+      SaveFileFormat::Fit,
+      SaveFileFormat::Plan,
+  });
+}
+
+/**
+ * @brief Builds a name filter from a list of save formats.
+ *
+ * @param formats The formats to describe, in display order.
+ * @return One entry per format (saveFormatFilterText), joined with Qt's
+ *         multi-filter separator ";;"; empty when no format is listed.
+ */
+QString MainWindowUI::saveFiltersFor (std::span<const SaveFileFormat> formats)
 {
   QStringList filters;
-  for (const auto format : allowedSaveFormats ())
+  for (const auto format : formats)
     {
       filters.append (saveFormatFilterText (format));
     }
@@ -369,8 +423,10 @@ QString MainWindowUI::saveFormatFilterText (SaveFileFormat format)
  * @brief Saves the workout under the selected file.
  *
  * @param selectedFile The target file; an empty optional is ignored.
- * @post On success the file name is adopted and the clean state is marked;
- *       on failure a critical error dialog reports the reason.
+ * @post When the file's format cannot store differing low and high targets,
+ *       the user is asked how to continue before anything is written. On
+ *       success the file name is adopted and the clean state is marked; on
+ *       failure a critical error dialog reports the reason.
  */
 void
 MainWindowUI::saveFileAsSelected (const std::optional<QString> &selectedFile)
@@ -380,6 +436,10 @@ MainWindowUI::saveFileAsSelected (const std::optional<QString> &selectedFile)
       return;
     }
   const std::filesystem::path file{ selectedFile->toStdString () };
+  if (!resolveLowHighSaveChoice (file))
+    {
+      return;
+    }
   if (auto result{ m_workout->saveFile (file) }; result)
     {
       m_fileName = *selectedFile;
@@ -393,6 +453,177 @@ MainWindowUI::saveFileAsSelected (const std::optional<QString> &selectedFile)
           // argument when the string contains no place marker.
           QString (QObject::tr ("Cannot save file. %1"))
               .arg (QString::fromStdString (result.error ())));
+    }
+}
+
+/**
+ * @brief Tests whether a save target needs the low/high choice.
+ *
+ * @param file The file the workout would be written to.
+ * @return true when the editor's low and high targets currently differ
+ *         (m_intensityTargetsDiffer) and @p file's format cannot store a
+ *         low/high pair (ERG and Mrc); a file with an unknown extension
+ *         needs no choice here — the save itself reports the invalid format.
+ */
+bool MainWindowUI::needsLowHighChoice (const std::filesystem::path &file) const
+{
+  if (!m_intensityTargetsDiffer)
+    {
+      return false;
+    }
+  const auto fileType{ Workouts::getFileType (file) };
+  return fileType.has_value ()
+         && (*fileType == Workouts::FileType::Erg
+             || *fileType == Workouts::FileType::Mrc);
+}
+
+/**
+ * @brief Asks the user how to continue when the target cannot store the
+ *        differing targets.
+ *
+ * @return ChangeFormat, UseLow, UseHigh for the matching custom button, or
+ *         Cancel when the dialog is cancelled, rejected, or no custom button
+ *         was clicked. The question dialog offers one button per answer plus
+ *         the standard cancel button.
+ */
+LowHighSaveChoice MainWindowUI::askLowHighSaveChoice ()
+{
+  // The answer is recorded through the buttons' clicked signals rather than
+  // the dialog result: a custom button click always emits clicked(), so the
+  // choice is deterministic regardless of how QMessageBox maps button roles
+  // onto its exec() result.
+  auto choice{ LowHighSaveChoice::Cancel };
+  QMessageBox dialog (this);
+  dialog.setIcon (QMessageBox::Question);
+  dialog.setText (QObject::tr ("The file format cannot store differing low "
+                               "and high intensity targets."));
+  dialog.setInformativeText (QObject::tr ("How should the workout be saved?"));
+  auto *changeFormatButton = dialog.addButton (
+      QObject::tr ("Change file format"), QMessageBox::AcceptRole);
+  auto *lowValuesButton = dialog.addButton (
+      QObject::tr ("Save with low values"), QMessageBox::AcceptRole);
+  auto *highValuesButton = dialog.addButton (
+      QObject::tr ("Save with high values"), QMessageBox::AcceptRole);
+  // The standard cancel button carries the reject role by default and leaves
+  // the choice at Cancel.
+  dialog.addButton (QMessageBox::Cancel);
+
+  QObject::connect (changeFormatButton, &QAbstractButton::clicked,
+                    [&choice] { choice = LowHighSaveChoice::ChangeFormat; });
+  QObject::connect (lowValuesButton, &QAbstractButton::clicked,
+                    [&choice] { choice = LowHighSaveChoice::UseLow; });
+  QObject::connect (highValuesButton, &QAbstractButton::clicked,
+                    [&choice] { choice = LowHighSaveChoice::UseHigh; });
+
+  dialog.exec ();
+  return choice;
+}
+
+/**
+ * @brief Applies the user's low/high save choice.
+ *
+ * @param choice The user's answer to the low/high question.
+ * @return true when the caller should proceed with saving to the original
+ *         target file (UseLow and UseHigh collapse the workout first);
+ *         ChangeFormat reopens the save dialog limited to FIT/PLAN and hands
+ *         the result to saveFileAsSelected without proceeding here; Cancel
+ *         aborts the save.
+ */
+bool MainWindowUI::applyLowHighSaveChoice (LowHighSaveChoice choice)
+{
+  if (choice == LowHighSaveChoice::Cancel)
+    {
+      return false;
+    }
+  if (choice == LowHighSaveChoice::ChangeFormat)
+    {
+      const auto selectedFile
+          = openSaveFileDialog (compatibleSaveFileFilter ());
+      if (selectedFile)
+        {
+          saveFileAsSelected (selectedFile);
+        }
+      return false;
+    }
+  collapseIntensityTargets (choice == LowHighSaveChoice::UseLow
+                                ? Workouts::Level::Low
+                                : Workouts::Level::High);
+  return true;
+}
+
+/**
+ * @brief Shared guard for the save and save-as paths.
+ *
+ * @param file The file the workout would be written to.
+ * @return true when the save should proceed: the target needs no choice, or
+ *         the user's answer collapses the workout. The question itself comes
+ *         from m_lowHighChoicePrompt so tests can answer it without a
+ *         dialog.
+ */
+bool MainWindowUI::resolveLowHighSaveChoice (const std::filesystem::path &file)
+{
+  if (!needsLowHighChoice (file))
+    {
+      return true;
+    }
+  return applyLowHighSaveChoice (m_lowHighChoicePrompt ());
+}
+
+/**
+ * @brief Collapses every interval's targets to the chosen level.
+ *
+ * @param level The target level every interval collapses to.
+ * @post Each interval (sub-intervals at any depth included) carries equal
+ *       low and high targets in its own stored unit, the differing-targets
+ *       flag is cleared, the views are refreshed, and the panel inputs show
+ *       the collapsed targets of the selected interval. The change is marked
+ *       dirty so the save actions follow.
+ */
+void MainWindowUI::collapseIntensityTargets (Workouts::Level level)
+{
+  if (m_workout == nullptr)
+    {
+      return;
+    }
+  const std::size_t intervalCount{ m_workout->getIntervals ().size () };
+  for (std::size_t index{ 0 }; index < intervalCount; ++index)
+    {
+      const std::array<std::size_t, 1> path{ index };
+      if (const auto interval{ m_workout->intervalAt (path) }; interval)
+        {
+          collapseIntervalTargets (*interval.value (), level);
+        }
+    }
+  m_intensityTargetsDiffer = false;
+  markDirty ();
+  refreshModelAndView ();
+  // The panel shows the collapsed targets of the selected interval.
+  const auto selected{ selectedInterval () };
+  if (selected)
+    {
+      populateIntervalPanel (selected.value ());
+    }
+}
+
+/**
+ * @brief Collapses one interval's targets and recurses into its sub-intervals.
+ *
+ * @param interval The interval to collapse.
+ * @param level The target level the interval collapses to; the chosen value
+ *        is taken from the interval's own intensity, so its stored unit is
+ *        kept.
+ * @post The interval carries equal low and high targets (its own stored
+ *       unit); the same applies to every sub-interval at any depth.
+ */
+void MainWindowUI::collapseIntervalTargets (Workouts::Interval &interval,
+                                            Workouts::Level level)
+{
+  auto &intensity{ interval.getIntensity () };
+  const auto chosen{ intensity.getTarget (level) };
+  intensity.setTarget (Workouts::IntensityPair{ chosen, chosen });
+  for (auto &subInterval : interval.getSubIntervals ())
+    {
+      collapseIntervalTargets (subInterval, level);
     }
 }
 

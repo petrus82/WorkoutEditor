@@ -253,15 +253,20 @@ void MainWindowUI::populateIntensityUnitBox ()
 /**
  * @brief Updates the intensity spinboxes' unit suffixes.
  *
- * @post The interval and sub-interval intensity spinboxes show the unit
- *       combo's current text as suffix, when those widgets exist.
+ * @post The low and high target spinboxes and the sub-interval intensity
+ *       spinbox show the unit combo's current text as suffix, when those
+ *       widgets exist.
  */
 void MainWindowUI::updateIntensitySuffixes ()
 {
   const auto unitText{ m_intensityUnitBox->currentText () };
-  if (m_intensityValue != nullptr)
+  if (m_intensityValueLow != nullptr)
     {
-      m_intensityValue->setSuffix (" " + unitText);
+      m_intensityValueLow->setSuffix (" " + unitText);
+    }
+  if (m_intensityValueHigh != nullptr)
+    {
+      m_intensityValueHigh->setSuffix (" " + unitText);
     }
   if (m_subIntervalIntensity != nullptr)
     {
@@ -338,8 +343,10 @@ MainWindowUI::convertSelectedIntensityToUnit (Workouts::IntensityUnit unit)
   const auto clampedHigh = std::clamp<int> (static_cast<int> (*convertedHigh),
                                             1, intensityMaxValue);
   m_populatingFields = true;
-  m_intensityValue->setValue (clampedLow);
+  m_intensityValueLow->setValue (clampedLow);
+  m_intensityValueHigh->setValue (clampedHigh);
   m_populatingFields = false;
+  m_intensityTargetsDiffer = clampedLow != clampedHigh;
   interval->setIntensity (Workouts::Intensity{
       Workouts::IntensityPair{ static_cast<std::uint16_t> (clampedLow),
                                static_cast<std::uint16_t> (clampedHigh) },

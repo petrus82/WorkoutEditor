@@ -10,6 +10,16 @@ import qobjectptr;
 using namespace Colors;
 using namespace Workouts;
 
+// One power-zone slice of an interval's low-to-high intensity band: the band
+// between an interval's low and high target, split at the power-zone
+// boundaries it crosses, so every slice renders in its zone's color.
+export struct IntensityBandSegment
+{
+  Workouts::PWZ zone;
+  double fromWatts;
+  double toWatts;
+};
+
 export class WorkoutView : public QWidget
 {
   friend class WorkoutViewTests;
@@ -109,7 +119,40 @@ private:
 
   static double intervalDuration (const Interval &interval);
 
-  static double intervalIntensity (const Interval &interval);
+  // The interval's watt intensity at the given target level; zero when the
+  // conversion is unavailable.
+  static double intervalIntensity (const Interval &interval,
+                                   Workouts::Level level
+                                   = Workouts::Level::Low);
+
+  // --- Low/high intensity band ---
+
+  // Splits the band between two watt bounds into the power-zone slices it
+  // crosses at the given FTP. Zone 7 (> 150 %FTP) has no upper bound, so its
+  // slice reaches the band's upper bound.
+  // @return The slices from the band's lower to its upper bound, in zone
+  //         order; empty without an FTP or an empty band. Bounds are ordered
+  //         internally, so swapped inputs yield the same slices.
+  static std::vector<IntensityBandSegment>
+  calculateIntensityBandSegments (double lowWatts, double highWatts,
+                                  double ftp);
+
+  // Draws the band between an interval's differing low and high targets:
+  // each crossed zone as a translucent slice of its zone color, the whole
+  // band outlined with the interval's selection pen.
+  // @param painter The painter to draw with.
+  // @param subInterval The interval whose band is drawn.
+  // @param selected Whether the interval is selected.
+  // @param xLeft Left edge of the interval's column in widget coordinates.
+  // @param xRight Right edge of the interval's column in widget coordinates.
+  // @post Nothing is drawn for heart-rate intensities, equal targets, a
+  //       missing watt conversion, a missing FTP, or an empty band.
+  void paintIntensityBand (QPainter &painter, const Interval &subInterval,
+                           bool selected, double xLeft, double xRight);
+
+  // Sets an interval rectangle's pen: a thick white pen when selected, the
+  // light-gray default otherwise.
+  static void setIntervalPen (QPainter &painter, bool selected);
 
   void drawRepeatBracket (QPainter &painter, double start, double end,
                           double bracketY, unsigned int times) const;
@@ -188,6 +231,10 @@ private:
   static constexpr int minutesLabelMarginGap{ 20 };
   static constexpr int repeatCountAboveOffset{ 20 };
   static constexpr int repeatRowSpacing{ 25 };
+  // The low/high band: the translucent alpha of a zone slice and the width of
+  // the selected interval's pen.
+  static constexpr int bandFillAlpha{ 128 };
+  static constexpr int selectedPenWidth{ 3 };
 
   // Point sizes of the title and standard fonts.
   static constexpr int titleFontSize{ 12 };
@@ -242,6 +289,11 @@ public:
 
   static std::vector<std::ptrdiff_t>
   testCalculateBlockEnds (const Workouts::Repeats &repeats);
+
+  // The power-zone slices of a low-to-high band at the given FTP; the test
+  // seam for the view's band calculation.
+  static std::vector<IntensityBandSegment>
+  testIntensityBandSegments (double lowWatts, double highWatts, double ftp);
 
   // Observability for the UI test registry: selection and plot axes are not
   // part of the public widget interface.

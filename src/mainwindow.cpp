@@ -525,11 +525,11 @@ QFrame *MainWindowUI::workoutPanel ()
 /**
  * @brief Builds the interval properties panel.
  *
- * @return The frame holding the intensity and duration spinboxes, the
- *         sub-interval group (inputs, list, add/remove buttons) and the
- *         repeat group (boundary combos, times spinbox, list, add/remove
- *         buttons), all wired to their handlers; sections are kept at the
- *         top.
+ * @return The frame holding the low and high intensity target spinboxes, the
+ *         duration spinbox, the sub-interval group (inputs, list, add/remove
+ *         buttons) and the repeat group (boundary combos, times spinbox, list,
+ *         add/remove buttons), all wired to their handlers; sections are kept
+ *         at the top.
  */
 QFrame *MainWindowUI::intervalPanel ()
 {
@@ -560,14 +560,24 @@ QFrame *MainWindowUI::intervalPanel ()
   intensityLayout->setContentsMargins (groupBoxMargins);
   intensityLayout->setVerticalSpacing (fieldSpacing);
 
-  auto *intensityValue = getQtObjectPtr<QSpinBox> (intensityGroup);
-  m_intensityValue = intensityValue;
-  intensityValue->setRange (1, intensityMaxValue);
-  intensityValue->setSuffix (" " + m_intensityUnitBox->currentText ());
-  intensityValue->setValue (defaultIntensity);
-  QObject::connect (intensityValue, &QSpinBox::valueChanged, this,
-                    &MainWindowUI::onIntensityChanged);
-  intensityLayout->addRow (tr ("Intensity"), intensityValue);
+  auto *intensityValueLow = getQtObjectPtr<QSpinBox> (intensityGroup);
+  m_intensityValueLow = intensityValueLow;
+  intensityValueLow->setRange (1, intensityMaxValue);
+  intensityValueLow->setSuffix (" " + m_intensityUnitBox->currentText ());
+  intensityValueLow->setValue (defaultIntensity);
+  QObject::connect (intensityValueLow, &QSpinBox::valueChanged, this,
+                    &MainWindowUI::onIntensityLowChanged);
+  intensityLayout->addRow (tr ("Low"), intensityValueLow);
+
+  auto *intensityValueHigh = getQtObjectPtr<QSpinBox> (intensityGroup);
+  m_intensityValueHigh = intensityValueHigh;
+  intensityValueHigh->setRange (1, intensityMaxValue);
+  intensityValueHigh->setSuffix (" " + m_intensityUnitBox->currentText ());
+  intensityValueHigh->setValue (defaultIntensity);
+  QObject::connect (intensityValueHigh, &QSpinBox::valueChanged, this,
+                    &MainWindowUI::onIntensityHighChanged);
+  intensityLayout->addRow (tr ("High"), intensityValueHigh);
+
   intervalLayout->addWidget (intensityGroup);
 
   auto *durationGroup

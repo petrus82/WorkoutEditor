@@ -189,14 +189,34 @@ QComboBox *MainWindowUITests::durationUnitBox (MainWindowUI &window)
 { return window.m_durationUnitBox; }
 
 /**
- * @brief Test-only observability accessor: the interval intensity spinbox.
+ * @brief Test-only observability accessor: the low intensity target spinbox.
  *
  * @param window The window to observe.
- * @return The interval panel's intensity spinbox; assigned during
+ * @return The interval panel's low target spinbox; assigned during
  *         construction.
  */
-QSpinBox *MainWindowUITests::intensityValue (MainWindowUI &window)
-{ return window.m_intensityValue; }
+QSpinBox *MainWindowUITests::intensityValueLow (MainWindowUI &window)
+{ return window.m_intensityValueLow; }
+
+/**
+ * @brief Test-only observability accessor: the high intensity target spinbox.
+ *
+ * @param window The window to observe.
+ * @return The interval panel's high target spinbox; assigned during
+ *         construction.
+ */
+QSpinBox *MainWindowUITests::intensityValueHigh (MainWindowUI &window)
+{ return window.m_intensityValueHigh; }
+
+/**
+ * @brief Test-only observability accessor: the differing-targets flag.
+ *
+ * @param window The window to observe.
+ * @return true while the window's low and high target spinboxes hold
+ *         different values.
+ */
+bool MainWindowUITests::intensityTargetsDiffer (const MainWindowUI &window)
+{ return window.m_intensityTargetsDiffer; }
 
 /**
  * @brief Test-only observability accessor: the interval duration spinbox.
@@ -402,6 +422,25 @@ QString MainWindowUITests::fileName (const MainWindowUI &window)
  */
 QString MainWindowUITests::saveFileFilter (const MainWindowUI &window)
 { return window.saveFileFilter (); }
+
+/**
+ * @brief Test-only accessor: the compatible-format save filter.
+ *
+ * @return The FIT/PLAN-only name filter the change-format path offers.
+ */
+QString MainWindowUITests::compatibleSaveFileFilter ()
+{ return MainWindowUI::compatibleSaveFileFilter (); }
+
+/**
+ * @brief Test-only injection hook: replaces the low/high save question.
+ *
+ * @param window The window whose guard is rewired.
+ * @param prompt The fixed answer the guard receives instead of opening the
+ *        modal question dialog.
+ */
+void MainWindowUITests::setLowHighChoicePrompt (
+    MainWindowUI &window, std::function<LowHighSaveChoice ()> prompt)
+{ window.m_lowHighChoicePrompt = std::move (prompt); }
 
 /**
  * @brief Test-only observability accessor: the workout's intensity basis.

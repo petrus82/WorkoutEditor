@@ -82,6 +82,7 @@ set(TEST_SOURCE_FILES
   src/tests/file_workflow_tests.cpp
   src/tests/fixture_tests.cpp
   src/tests/library_tests.cpp
+  src/tests/low_high_tests.cpp
   src/tests/repeat_tests.cpp
   src/tests/runner_tests.cpp
   src/tests/settings_tests.cpp
@@ -148,6 +149,7 @@ set(TEST_MODULE_FILES
   src/tests/file_workflow_tests.cppm
   src/tests/fixture_tests.cppm
   src/tests/library_tests.cppm
+  src/tests/low_high_tests.cppm
   src/tests/repeat_tests.cppm
   src/tests/runner_tests.cppm
   src/tests/settings_tests.cppm

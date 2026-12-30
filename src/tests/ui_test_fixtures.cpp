@@ -327,12 +327,20 @@ QLabel *MainWindowFixture::capacityLabel () noexcept
 { return MainWindowUITests::capacityLabel (m_window); }
 
 /**
- * @brief Test-only accessor for the intensity value spin box.
+ * @brief Test-only accessor for the low intensity target spin box.
  *
- * @return The selected interval's intensity editor, or null if absent.
+ * @return The selected interval's low target editor, or null if absent.
  */
-QSpinBox *MainWindowFixture::intensityValue () noexcept
-{ return MainWindowUITests::intensityValue (m_window); }
+QSpinBox *MainWindowFixture::intensityValueLow () noexcept
+{ return MainWindowUITests::intensityValueLow (m_window); }
+
+/**
+ * @brief Test-only accessor for the high intensity target spin box.
+ *
+ * @return The selected interval's high target editor, or null if absent.
+ */
+QSpinBox *MainWindowFixture::intensityValueHigh () noexcept
+{ return MainWindowUITests::intensityValueHigh (m_window); }
 
 /**
  * @brief Test-only accessor for the duration value spin box.
@@ -578,6 +586,25 @@ IntensityBasis MainWindowFixture::intensityBasis () const
  */
 QString MainWindowFixture::saveFileFilter () const noexcept
 { return MainWindowUITests::saveFileFilter (m_window); }
+
+/**
+ * @brief Test-only accessor for the differing-targets flag.
+ *
+ * @return true while the window's low and high target spinboxes hold
+ *         different values.
+ */
+bool MainWindowFixture::intensityTargetsDiffer () const noexcept
+{ return MainWindowUITests::intensityTargetsDiffer (m_window); }
+
+/**
+ * @brief Injects the answer of the low/high save question.
+ *
+ * @param prompt The replacement for the modal question; the guard calls it
+ *        instead of opening the dialog.
+ */
+void MainWindowFixture::setLowHighChoicePrompt (
+    std::function<LowHighSaveChoice ()> prompt)
+{ MainWindowUITests::setLowHighChoicePrompt (m_window, std::move (prompt)); }
 
 /**
  * @brief Selects the tree row for the given model index.

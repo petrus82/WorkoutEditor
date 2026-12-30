@@ -49,11 +49,13 @@ void MainWindowUI::synchronizeWorkoutControls ()
  * @brief Fills the interval panel from the selected interval.
  *
  * @param interval The interval to display; nullptr is ignored.
- * @post The intensity spinbox shows the interval's low target converted to
- *       the current global unit and clamped, the duration spinbox shows the
- *       duration in the current display unit, and the sub-interval list and
- *       repeat controls are populated. The m_populatingFields guard keeps
- *       the value-changed handlers from writing the populated values back.
+ * @post The low and high target spinboxes show the interval's targets
+ *       converted to the current global unit and clamped, the duration
+ *       spinbox shows the duration in the current display unit, and the
+ *       sub-interval list and repeat controls are populated. The
+ *       differing-targets flag follows the two populated spinbox values. The
+ *       m_populatingFields guard keeps the value-changed handlers from writing
+ *       the populated values back.
  */
 void MainWindowUI::populateIntervalPanel (Workouts::Interval *interval)
 {
@@ -63,16 +65,25 @@ void MainWindowUI::populateIntervalPanel (Workouts::Interval *interval)
     }
   m_populatingFields = true;
 
-  // Units are workout-wide: convert the interval's intensity into the
-  // current global unit through the workoutlib getters.
+  // Units are workout-wide: convert both targets into the current global
+  // unit through the workoutlib getters; a failed conversion falls back to
+  // the stored value.
   auto intensity{ interval->getIntensity () };
-  const auto rawTarget{ intensity.getTarget (Workouts::Level::Low) };
+  const auto rawLow{ intensity.getTarget (Workouts::Level::Low) };
+  const auto rawHigh{ intensity.getTarget (Workouts::Level::High) };
   const auto unit{ currentIntensityUnit () };
-  const auto displayedIntensity
-      = unit ? convertIntensityToUnit (intensity, *unit).value_or (rawTarget)
-             : rawTarget;
-  m_intensityValue->setValue (std::clamp<int> (
-      static_cast<int> (displayedIntensity), 1, intensityMaxValue));
+  const auto displayedLow
+      = unit ? convertIntensityToUnit (intensity, *unit, Workouts::Level::Low)
+                   .value_or (rawLow)
+             : rawLow;
+  const auto displayedHigh
+      = unit ? convertIntensityToUnit (intensity, *unit, Workouts::Level::High)
+                   .value_or (rawHigh)
+             : rawHigh;
+  m_intensityValueLow->setValue (
+      std::clamp<int> (static_cast<int> (displayedLow), 1, intensityMaxValue));
+  m_intensityValueHigh->setValue (std::clamp<int> (
+      static_cast<int> (displayedHigh), 1, intensityMaxValue));
 
   // Duration display follows the global duration unit; the model always
   // stores seconds.
@@ -85,6 +96,10 @@ void MainWindowUI::populateIntervalPanel (Workouts::Interval *interval)
   populateSubIntervalList (interval);
   populateRepeatControls (interval);
   m_populatingFields = false;
+  // The flag tracks the two spinbox values: a populated interval whose
+  // targets differ asks for the save guard on pair-less formats.
+  m_intensityTargetsDiffer
+      = m_intensityValueLow->value () != m_intensityValueHigh->value ();
 }
 
 /**
@@ -226,17 +241,19 @@ void MainWindowUI::updateButtonStates ()
 }
 
 /**
- * @brief Writes the intensity spinbox value to the selected interval.
+ * @brief Writes the low target spinbox value to the selected interval.
  *
  * @param value The new low intensity target in the current unit.
  * @post Runs only for user edits on a selected interval; population and
  *       transient zero values are guarded (zero is outside the editor's
- *       range and would draw a zero-height interval). Otherwise the low
- *       target is written in the current unit keeping the high target, the
- *       dirty state is marked, the model and view are refreshed, and the
- *       interval's tree row is re-selected.
+ *       range and would draw a zero-height interval). Otherwise the high
+ *       spinbox is raised with the new low value when it would fall below it
+ *       (the high target never falls below the low one), both targets are
+ *       written in the current unit, the differing-targets flag follows the
+ *       two spinbox values, the dirty state is marked, the model and view are
+ *       refreshed, and the interval's tree row is re-selected.
  */
-void MainWindowUI::onIntensityChanged (int value)
+void MainWindowUI::onIntensityLowChanged (int value)
 {
   // Clearing a spinbox can transiently report zero on some Qt versions.
   // Zero is outside the editor's range and would draw a zero-height
@@ -257,12 +274,73 @@ void MainWindowUI::onIntensityChanged (int value)
     {
       return;
     }
-  const auto highTarget
-      = interval->getIntensity ().getTarget (Workouts::Level::High);
+  // The high target never falls below the low one: raising the low value
+  // above the high spinbox raises the high value with it. The guarded setValue
+  // keeps the high handler from writing back on its own.
+  if (value > m_intensityValueHigh->value ())
+    {
+      m_populatingFields = true;
+      m_intensityValueHigh->setValue (value);
+      m_populatingFields = false;
+    }
+  const auto highValue{ m_intensityValueHigh->value () };
   interval->setIntensity (Workouts::Intensity{
       Workouts::IntensityPair{ static_cast<std::uint16_t> (value),
-                               highTarget },
+                               static_cast<std::uint16_t> (highValue) },
       *unit });
+  m_intensityTargetsDiffer = value != highValue;
+  markDirty ();
+  refreshModelAndView ();
+  selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
+}
+
+/**
+ * @brief Writes the high target spinbox value to the selected interval.
+ *
+ * @param value The new high intensity target in the current unit.
+ * @post Runs only for user edits on a selected interval; population and
+ *       transient zero values are guarded. Otherwise the low spinbox is
+ *       lowered with the new high value when it would exceed it (the high
+ *       target never falls below the low one), both targets are written in the
+ *       current unit, the differing-targets flag follows the two spinbox
+ *       values, the dirty state is marked, the model and view are refreshed,
+ *       and the interval's tree row is re-selected.
+ */
+void MainWindowUI::onIntensityHighChanged (int value)
+{
+  // Clearing a spinbox can transiently report zero on some Qt versions;
+  // zero is outside the editor's range.
+  if (m_populatingFields || value <= 0 || m_selectedPath.empty ()
+      || m_selectedNodeType != NodeType::IntervalType)
+    {
+      return;
+    }
+  const auto selected{ selectedInterval () };
+  if (!selected)
+    {
+      return;
+    }
+  auto *interval{ *selected };
+  const auto unit{ currentIntensityUnit () };
+  if (!unit)
+    {
+      return;
+    }
+  // The high target never falls below the low one: lowering the high value
+  // below the low spinbox lowers the low value with it. The guarded setValue
+  // keeps the low handler from writing back on its own.
+  if (value < m_intensityValueLow->value ())
+    {
+      m_populatingFields = true;
+      m_intensityValueLow->setValue (value);
+      m_populatingFields = false;
+    }
+  const auto lowValue{ m_intensityValueLow->value () };
+  interval->setIntensity (Workouts::Intensity{
+      Workouts::IntensityPair{ static_cast<std::uint16_t> (lowValue),
+                               static_cast<std::uint16_t> (value) },
+      *unit });
+  m_intensityTargetsDiffer = lowValue != value;
   markDirty ();
   refreshModelAndView ();
   selectItemInTree (m_workoutTreeModel->itemForInterval (interval));

@@ -11,6 +11,7 @@ import file_workflow_tests;
 import repeat_tests;
 import axis_tests;
 import settings_tests;
+import low_high_tests;
 import mainwindow;
 import workoutmodel;
 import workoutview;
@@ -662,8 +663,9 @@ void registerUiTests ()
                           "path from tree selection");
           checks.checkEq (MainWindowUITests::selectedNodeType (window),
                           NodeType::IntervalType, "node type is interval");
-          checks.checkEq (MainWindowUITests::intensityValue (window)->value (),
-                          PowerValues::relLower, "intensity populated");
+          checks.checkEq (
+              MainWindowUITests::intensityValueLow (window)->value (),
+              PowerValues::relLower, "intensity populated");
           checks.checkEq (MainWindowUITests::durationValue (window)->value (),
                           durationInMinutes, "duration populated");
 
@@ -673,9 +675,9 @@ void registerUiTests ()
           checks.checkEq (MainWindowUITests::selectedPath (window),
                           (std::vector<std::size_t>{ 0, 0 }),
                           "sub interval path");
-          checks.checkEq (MainWindowUITests::intensityValue (window)->value (),
-                          subIntervalOneDisplayedPercentFtp,
-                          "sub intensity populated");
+          checks.checkEq (
+              MainWindowUITests::intensityValueLow (window)->value (),
+              subIntervalOneDisplayedPercentFtp, "sub intensity populated");
           checks.checkEq (MainWindowUITests::durationValue (window)->value (),
                           subIntervalDurationMinutes,
                           "sub duration populated");
@@ -1303,7 +1305,7 @@ void registerUiTests ()
                           PowerValues::relUpper,
                           "high target is preserved during conversion");
 
-          MainWindowUITests::intensityValue (window)->setValue (
+          MainWindowUITests::intensityValueLow (window)->setValue (
               editedPercentFtp);
           const auto editedIntensity{ selected.value ()->getIntensity () };
           checks.checkEq (editedIntensity.getTarget (Workouts::Level::Low),
@@ -1410,6 +1412,7 @@ void registerUiTests ()
   registerRepeatTests ();
   registerAxisTests ();
   registerSettingsTests ();
+  registerLowHighTests ();
 }
 
 namespace
@@ -1433,7 +1436,7 @@ void checkIntensitySpinboxClearAndRetype (testing::FailureCollector &checks)
       return;
     }
 
-  auto *intensitySpin = fixture.intensityValue ();
+  auto *intensitySpin = fixture.intensityValueLow ();
   if (intensitySpin == nullptr)
     {
       checks.fail ("intensity spinbox exists");
@@ -1515,7 +1518,7 @@ void checkNonPositiveIntensityEditIgnored (testing::FailureCollector &checks)
       checks.fail ("percent-FTP unit selected");
       return;
     }
-  auto *intensitySpin = fixture.intensityValue ();
+  auto *intensitySpin = fixture.intensityValueLow ();
   if (intensitySpin == nullptr)
     {
       checks.fail ("intensity spinbox exists");
@@ -1619,7 +1622,7 @@ void registerWorkoutUnitTests ()
               "workout loaded");
           auto *tree{ MainWindowUITests::treeView (window) };
           auto *model{ MainWindowUITests::treeModel (window) };
-          auto *intensitySpin{ MainWindowUITests::intensityValue (window) };
+          auto *intensitySpin{ MainWindowUITests::intensityValueLow (window) };
           auto *intensityBox{ MainWindowUITests::intensityUnitBox (window) };
           auto *workout{ MainWindowUITests::workout (window) };
 
@@ -1840,7 +1843,7 @@ void registerWorkoutUnitTests ()
           MainWindowUI window;
           auto *typeBox{ MainWindowUITests::workoutTypeBox (window) };
           auto *intensityBox{ MainWindowUITests::intensityUnitBox (window) };
-          auto *intensitySpin{ MainWindowUITests::intensityValue (window) };
+          auto *intensitySpin{ MainWindowUITests::intensityValueLow (window) };
           auto *tree{ MainWindowUITests::treeView (window) };
           auto *model{ MainWindowUITests::treeModel (window) };
 
