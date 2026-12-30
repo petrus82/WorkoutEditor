@@ -386,13 +386,43 @@ void MainWindowUITests::openFile (MainWindowUI &window,
  * @brief Test-only injection hook: drives the save-as path.
  *
  * @param window The window that saves the file.
- * @param selectedFile The target file; an empty optional is ignored.
+ * @param selectedFile The finalized target file; an empty optional is
+ *        ignored.
  * @post Shares the adoption and error handling with the production dialog
  *       action.
  */
-void MainWindowUITests::saveFileAs (MainWindowUI &window,
-                                    const std::optional<QString> &selectedFile)
+void MainWindowUITests::saveFileAs (
+    MainWindowUI &window,
+    const std::optional<std::filesystem::path> &selectedFile)
 { window.saveFileAsSelected (selectedFile); }
+
+/**
+ * @brief Test-only hook: drives the save dialog's decision logic without a
+ *        dialog.
+ *
+ * @param window The window whose decision logic runs.
+ * @param file The target the dialog would have returned.
+ * @param format The format the dialog's selected filter offers.
+ * @return The finalized target, or nullopt when the injected overwrite
+ *         prompt declines.
+ */
+std::optional<std::filesystem::path>
+MainWindowUITests::finalizeSaveTarget (MainWindowUI &window,
+                                       const std::filesystem::path &file,
+                                       SaveFileFormat format)
+{ return window.finalizeSaveTarget (file, format); }
+
+/**
+ * @brief Test-only injection hook: replaces the overwrite question.
+ *
+ * @param window The window whose prompt is rewired.
+ * @param prompt The fixed answer the save target finalization receives
+ *        instead of opening the modal question dialog.
+ */
+void MainWindowUITests::setOverwritePrompt (
+    MainWindowUI &window,
+    std::function<bool (const std::filesystem::path &)> prompt)
+{ window.m_overwritePrompt = std::move (prompt); }
 
 /**
  * @brief Test-only injection hook: drives the save path.

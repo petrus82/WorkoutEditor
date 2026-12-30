@@ -279,13 +279,14 @@ void MainWindowUI::saveFile ()
  * @brief Asks for a target file and saves the workout under it.
  *
  * @post The dialog starts in the documents directory, offers only the
- *       formats the current workout can be written to (saveFileFilter), and
- *       preselects the current file name; an accepted, non-empty selection
- *       is saved via saveFileAsSelected.
+ *       formats the current workout can be written to, and preselects the
+ *       current file name; an accepted, non-empty selection is finalized
+ *       (extension completion, overwrite confirmation) and saved via
+ *       saveFileAsSelected.
  */
 void MainWindowUI::saveFileAs ()
 {
-  const auto selectedFile{ openSaveFileDialog (saveFileFilter ()) };
+  const auto selectedFile{ saveFileDialog (allowedSaveFormats ()) };
   if (selectedFile)
     {
       saveFileAsSelected (selectedFile);
@@ -295,13 +296,16 @@ void MainWindowUI::saveFileAs ()
 /**
  * @brief Opens the modal save dialog and returns the chosen file.
  *
- * @param nameFilter The dialog's name filter; one entry per offered format.
- * @return The selected file, or nullopt when the dialog is cancelled or the
- *         selection is empty. The dialog starts in the documents directory
- *         and preselects the current file name when there is one.
+ * @param formats The formats to offer, in display order; one name-filter
+ *        entry per format. The dialog starts in the documents directory and
+ *        preselects the current file name when there is one.
+ * @return The selected file — completed with the extension of the selected
+ *         filter's format when the name carries none — or nullopt when the
+ *         dialog is cancelled, the selection is empty, or the overwrite of
+ *         an existing file is declined.
  */
-std::optional<QString>
-MainWindowUI::openSaveFileDialog (const QString &nameFilter)
+std::optional<std::filesystem::path>
+MainWindowUI::saveFileDialog (std::span<const SaveFileFormat> formats)
 {
   const auto defaultDir
       = QStandardPaths::writableLocation (QStandardPaths::DocumentsLocation);
@@ -309,22 +313,121 @@ MainWindowUI::openSaveFileDialog (const QString &nameFilter)
   QFileDialog dialog (this, QObject::tr ("Save workout as"));
   dialog.setFileMode (QFileDialog::AnyFile);
   dialog.setAcceptMode (QFileDialog::AcceptMode::AcceptSave);
-  dialog.setNameFilter (nameFilter);
+  dialog.setNameFilter (saveFiltersFor (formats));
   dialog.setDirectory (defaultDir);
   if (!m_fileName.isEmpty ())
     {
       dialog.selectFile (m_fileName);
     }
 
-  if (dialog.exec () == QDialog::Accepted)
+  if (dialog.exec () != QDialog::Accepted)
     {
-      const auto fileName{ dialog.selectedFiles ().value (0) };
-      if (!fileName.isEmpty ())
-        {
-          return std::optional<QString>{ fileName };
-        }
+      return std::nullopt;
     }
-  return std::nullopt;
+  const auto fileName{ dialog.selectedFiles ().value (0) };
+  if (fileName.isEmpty ())
+    {
+      return std::nullopt;
+    }
+  return finalizeSaveTarget (std::filesystem::path{ fileName.toStdString () },
+                             selectedSaveFormat (dialog, formats));
+}
+
+/**
+ * @brief Completes and validates a save target without a dialog.
+ *
+ * @param file The target the save dialog returned.
+ * @param format The format the dialog's selected filter offers; it supplies
+ *        the extension for a name that carries none.
+ * @return The finalized target, or nullopt when the overwrite is declined.
+ * @post A name without any extension gains @p format's extension; a name
+ *       that already carries one is kept as typed — an unknown extension is
+ *       reported by the save itself. Only a completed name is confirmed
+ *       before it replaces an existing file, because a name that already
+ *       carried an extension was confirmed by the dialog itself.
+ */
+std::optional<std::filesystem::path>
+MainWindowUI::finalizeSaveTarget (const std::filesystem::path &file,
+                                  SaveFileFormat format) const
+{
+  std::filesystem::path target{ file };
+  bool extensionAppended{ false };
+  if (target.extension ().empty ())
+    {
+      target.replace_extension (saveFormatExtension (format));
+      extensionAppended = true;
+    }
+  if (extensionAppended && std::filesystem::exists (target)
+      && !m_overwritePrompt (target))
+    {
+      return std::nullopt;
+    }
+  return target;
+}
+
+/**
+ * @brief Builds the file extension of one save format.
+ *
+ * @param format The file format to describe.
+ * @return The extension with its leading dot, e.g. ".fit". Every
+ *         SaveFileFormat enumerator is handled; the trailing unreachable
+ *         documents that no other value exists.
+ */
+std::string_view MainWindowUI::saveFormatExtension (SaveFileFormat format)
+{
+  switch (format)
+    {
+    case SaveFileFormat::Fit: return ".fit";
+    case SaveFileFormat::Plan: return ".plan";
+    case SaveFileFormat::Erg: return ".erg";
+    case SaveFileFormat::Mrc: return ".mrc";
+    }
+  // SaveFileFormat is a closed scoped enum and every format is handled
+  // above, so this point is unreachable.
+  std::unreachable ();
+}
+
+/**
+ * @brief Resolves the format whose filter entry the dialog currently shows.
+ *
+ * @param dialog The accepted save dialog.
+ * @param formats The formats the dialog's filter list was built from.
+ * @return The format at the selected filter's position; the list is built
+ *         from @p formats, so the position always matches one of them. A
+ *         mismatch falls back to the first format, which every workout can
+ *         be written to.
+ */
+SaveFileFormat
+MainWindowUI::selectedSaveFormat (const QFileDialog &dialog,
+                                  std::span<const SaveFileFormat> formats)
+{
+  const auto filterIndex
+      = dialog.nameFilters ().indexOf (dialog.selectedNameFilter ());
+  if (filterIndex < 0)
+    {
+      // The selection cannot leave the list built from formats; the first
+      // format (FIT) stores every intensity kind.
+      return formats.front ();
+    }
+  return Workouts::spanAt (formats, static_cast<std::size_t> (filterIndex));
+}
+
+/**
+ * @brief Asks the user to confirm replacing an existing save target.
+ *
+ * @param file The existing file the workout would replace.
+ * @return true only when the user answers Yes; the dialog defaults to No.
+ */
+bool MainWindowUI::askOverwriteConfirmation (const std::filesystem::path &file)
+{
+  const auto answer = QMessageBox::question (
+      this, QObject::tr ("Save workout as"),
+      // The %1 marker is required: QString::arg() silently drops the
+      // argument when the string contains no place marker.
+      QString (QObject::tr ("%1 already exists. Do you want to replace it?"))
+          .arg (QString::fromStdString (file.string ())),
+      QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+  return answer == QMessageBox::Yes;
 }
 
 /**
@@ -373,11 +476,21 @@ QString MainWindowUI::saveFileFilter () const
  *         redirected to them.
  */
 QString MainWindowUI::compatibleSaveFileFilter ()
+{ return saveFiltersFor (compatibleSaveFileFormats ()); }
+
+/**
+ * @brief Lists the formats that store a single intensity target.
+ *
+ * @return FIT and PLAN in display order; those are the only formats that
+ *         support low/high intensity pairs, so a save target needing the
+ *         low/high choice is redirected to them.
+ */
+std::array<SaveFileFormat, 2> MainWindowUI::compatibleSaveFileFormats ()
 {
-  return saveFiltersFor (std::array<SaveFileFormat, 2>{
-      SaveFileFormat::Fit,
-      SaveFileFormat::Plan,
-  });
+  return std::array<SaveFileFormat, 2>{
+    SaveFileFormat::Fit,
+    SaveFileFormat::Plan,
+  };
 }
 
 /**
@@ -422,27 +535,28 @@ QString MainWindowUI::saveFormatFilterText (SaveFileFormat format)
 /**
  * @brief Saves the workout under the selected file.
  *
- * @param selectedFile The target file; an empty optional is ignored.
+ * @param selectedFile The finalized target file; an empty optional is
+ *        ignored.
  * @post When the file's format cannot store differing low and high targets,
  *       the user is asked how to continue before anything is written. On
  *       success the file name is adopted and the clean state is marked; on
  *       failure a critical error dialog reports the reason.
  */
-void
-MainWindowUI::saveFileAsSelected (const std::optional<QString> &selectedFile)
+void MainWindowUI::saveFileAsSelected (
+    const std::optional<std::filesystem::path> &selectedFile)
 {
   if (!selectedFile)
     {
       return;
     }
-  const std::filesystem::path file{ selectedFile->toStdString () };
+  const std::filesystem::path &file{ *selectedFile };
   if (!resolveLowHighSaveChoice (file))
     {
       return;
     }
   if (auto result{ m_workout->saveFile (file) }; result)
     {
-      m_fileName = *selectedFile;
+      m_fileName = QString::fromStdString (file.string ());
       markClean ();
     }
   else
@@ -537,8 +651,7 @@ bool MainWindowUI::applyLowHighSaveChoice (LowHighSaveChoice choice)
     }
   if (choice == LowHighSaveChoice::ChangeFormat)
     {
-      const auto selectedFile
-          = openSaveFileDialog (compatibleSaveFileFilter ());
+      const auto selectedFile = saveFileDialog (compatibleSaveFileFormats ());
       if (selectedFile)
         {
           saveFileAsSelected (selectedFile);

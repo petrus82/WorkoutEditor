@@ -568,11 +568,7 @@ void registerLowHighTests ()
           const auto result{
             withModalDialogResponder (QDialogButtonBox::Cancel,
                                       [&fixture, &ergPath]
-                                        {
-                                          fixture.saveFileAs (
-                                              QString::fromStdString (
-                                                  ergPath.string ()));
-                                        }),
+                                        { fixture.saveFileAs (ergPath); }),
           };
           checks.checkTrue (result.dialogSeen && result.clicked
                                 && !result.failed,
@@ -606,13 +602,9 @@ void registerLowHighTests ()
                               "interval is selected");
 
           const auto result{
-            withModalDialogResponderForText ("Save with low values",
-                                             [&fixture, &ergPath]
-                                               {
-                                                 fixture.saveFileAs (
-                                                     QString::fromStdString (
-                                                         ergPath.string ()));
-                                               }),
+            withModalDialogResponderForText (
+                "Save with low values",
+                [&fixture, &ergPath] { fixture.saveFileAs (ergPath); }),
           };
           checks.checkTrue (result.dialogSeen && result.clicked
                                 && !result.failed,
@@ -651,13 +643,9 @@ void registerLowHighTests ()
                               "interval is selected");
 
           const auto result{
-            withModalDialogResponderForText ("Save with high values",
-                                             [&fixture, &ergPath]
-                                               {
-                                                 fixture.saveFileAs (
-                                                     QString::fromStdString (
-                                                         ergPath.string ()));
-                                               }),
+            withModalDialogResponderForText (
+                "Save with high values",
+                [&fixture, &ergPath] { fixture.saveFileAs (ergPath); }),
           };
           checks.checkTrue (result.dialogSeen && result.clicked
                                 && !result.failed,
@@ -695,13 +683,9 @@ void registerLowHighTests ()
           // the watchdog closes it (recorded as a failure) and nothing is
           // written.
           const auto result{
-            withModalDialogResponderForText ("Change file format",
-                                             [&fixture, &ergPath]
-                                               {
-                                                 fixture.saveFileAs (
-                                                     QString::fromStdString (
-                                                         ergPath.string ()));
-                                               }),
+            withModalDialogResponderForText (
+                "Change file format",
+                [&fixture, &ergPath] { fixture.saveFileAs (ergPath); }),
           };
           checks.checkTrue (result.dialogSeen && result.clicked,
                             "the low/high question dialog is answered");
@@ -731,7 +715,7 @@ void registerLowHighTests ()
           fixture.setLowHighChoicePrompt (
               [] { return LowHighSaveChoice::UseLow; });
 
-          fixture.saveFileAs (QString::fromStdString (ergPath.string ()));
+          fixture.saveFileAs (ergPath);
 
           checks.checkTrue (std::filesystem::exists (ergPath),
                             "the injected low choice writes the file");
@@ -766,7 +750,7 @@ void registerLowHighTests ()
           fixture.setLowHighChoicePrompt (
               [] { return LowHighSaveChoice::Cancel; });
 
-          fixture.saveFileAs (QString::fromStdString (ergPath.string ()));
+          fixture.saveFileAs (ergPath);
 
           checks.checkTrue (!std::filesystem::exists (ergPath),
                             "the injected cancel writes no file");
@@ -791,13 +775,9 @@ void registerLowHighTests ()
           checks.requireTrue (fixture.selectInterval ({ 0 }),
                               "interval is selected");
           const auto firstSave{
-            withModalDialogResponderForText ("Save with low values",
-                                             [&fixture, &ergPath]
-                                               {
-                                                 fixture.saveFileAs (
-                                                     QString::fromStdString (
-                                                         ergPath.string ()));
-                                               }),
+            withModalDialogResponderForText (
+                "Save with low values",
+                [&fixture, &ergPath] { fixture.saveFileAs (ergPath); }),
           };
           checks.checkTrue (firstSave.dialogSeen && firstSave.clicked
                                 && !firstSave.failed,
@@ -854,11 +834,7 @@ void registerLowHighTests ()
           const auto result{
             withModalDialogResponder (QDialogButtonBox::Cancel,
                                       [&fixture, &ergPath]
-                                        {
-                                          fixture.saveFileAs (
-                                              QString::fromStdString (
-                                                  ergPath.string ()));
-                                        }),
+                                        { fixture.saveFileAs (ergPath); }),
           };
           checks.checkTrue (!result.dialogSeen && !result.failed,
                             "equal targets save without a question");

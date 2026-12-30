@@ -4,6 +4,7 @@ import std;
 import Qt;
 import testregistry;
 import ui_test_fixtures;
+import mainwindow;
 import workoutcommon;
 import workoutlib;
 import interval;
@@ -232,7 +233,7 @@ void registerFileWorkflowTests ()
                             "cancellation leaves the filename unchanged");
 
           const auto savePath{ temporaryPath (directory, "saved.plan") };
-          fixture.saveFileAs (QString::fromStdString (savePath.string ()));
+          fixture.saveFileAs (savePath);
           checks.checkTrue (std::filesystem::exists (savePath),
                             "save creates the selected file");
           checks.checkEq (fixture.fileName (),
@@ -245,11 +246,7 @@ void registerFileWorkflowTests ()
           const auto result{
             withModalDialogResponder (QDialogButtonBox::Ok,
                                       [&fixture, &invalidPath]
-                                        {
-                                          fixture.saveFileAs (
-                                              QString::fromStdString (
-                                                  invalidPath.string ()));
-                                        }),
+                                        { fixture.saveFileAs (invalidPath); }),
           };
           checks.checkTrue (result.dialogSeen && result.clicked
                                 && !result.failed,
@@ -261,6 +258,169 @@ void registerFileWorkflowTests ()
           checks.checkEq (fixture.fileName (),
                           QString::fromStdString (savePath.string ()),
                           "failed save preserves the previous filename");
+        });
+
+  // A save target without any file extension is completed with the
+  // extension of the selected format: the library derives the format from
+  // the extension alone, so the dialog finalizes the name before saving.
+  registry.add (
+      "file.saveWithoutExtensionAppendsExtension",
+      [] (testing::FailureCollector &checks)
+        {
+          QTemporaryDir directory;
+          checks.requireTrue (directory.isValid (),
+                              "temporary directory is available");
+          MainWindowFixture fixture;
+          checks.requireTrue (
+              fixture.loadWorkout (makeFileWorkout ()).has_value (),
+              "workout is loaded before save");
+          const auto extensionlessPath
+              = temporaryPath (directory, "MyWorkout");
+          const auto expectedPath = temporaryPath (directory, "MyWorkout.fit");
+
+          const auto finalized = fixture.finalizeSaveTarget (
+              extensionlessPath, SaveFileFormat::Fit);
+          checks.requireTrue (finalized.has_value (),
+                              "the completed target is available");
+          checks.checkEq (finalized->string (), expectedPath.string (),
+                          "the FIT extension is appended to the "
+                          "extension-less name");
+          fixture.saveFileAs (finalized);
+          checks.checkTrue (std::filesystem::exists (expectedPath),
+                            "the save writes the completed target");
+          checks.checkEq (fixture.fileName (),
+                          QString::fromStdString (expectedPath.string ()),
+                          "the save adopts the completed filename");
+        });
+
+  // A name that already carries an extension is kept as typed: a valid one
+  // saves under it, an unknown one is left for the save to report. Neither
+  // is re-confirmed, because the dialog confirmed the name itself.
+  registry.add (
+      "file.finalizeKeepsExistingExtension",
+      [] (testing::FailureCollector &checks)
+        {
+          QTemporaryDir directory;
+          checks.requireTrue (directory.isValid (),
+                              "temporary directory is available");
+          MainWindowFixture fixture;
+          checks.requireTrue (
+              fixture.loadWorkout (makeFileWorkout ()).has_value (),
+              "workout is loaded");
+          bool overwriteAsked{ false };
+          fixture.setOverwritePrompt (
+              [&overwriteAsked] (const std::filesystem::path &)
+                {
+                  overwriteAsked = true;
+                  return true;
+                });
+
+          // The plan target already exists: its extension is kept and the
+          // overwrite is not asked about again.
+          const auto planPath{ temporaryPath (directory, "kept.plan") };
+          std::ofstream output{ planPath };
+          output << "existing plan";
+          output.close ();
+          const auto finalizedPlan
+              = fixture.finalizeSaveTarget (planPath, SaveFileFormat::Plan);
+          checks.requireTrue (finalizedPlan.has_value (),
+                              "the kept target is available");
+          checks.checkEq (finalizedPlan->string (), planPath.string (),
+                          "an existing extension is kept as typed");
+          checks.checkTrue (!overwriteAsked,
+                            "an extension-carrying name is not re-confirmed");
+
+          // An unknown extension is kept too: the save reports it.
+          const auto unsupportedPath
+              = temporaryPath (directory, "kept.unsupported");
+          const auto finalizedUnsupported = fixture.finalizeSaveTarget (
+              unsupportedPath, SaveFileFormat::Fit);
+          checks.requireTrue (finalizedUnsupported.has_value (),
+                              "the unknown-extension target is available");
+          checks.checkEq (finalizedUnsupported->string (),
+                          unsupportedPath.string (),
+                          "an unknown extension is kept for the save to "
+                          "report");
+          checks.checkTrue (!overwriteAsked,
+                            "the unknown extension is not re-confirmed "
+                            "either");
+        });
+
+  // A completed name that collides with an existing file is confirmed
+  // before replacing it; declining cancels the save entirely.
+  registry.add (
+      "file.overwritePromptDeclineCancelsSave",
+      [] (testing::FailureCollector &checks)
+        {
+          QTemporaryDir directory;
+          checks.requireTrue (directory.isValid (),
+                              "temporary directory is available");
+          MainWindowFixture fixture;
+          checks.requireTrue (
+              fixture.loadWorkout (makeFileWorkout ()).has_value (),
+              "workout is loaded before save");
+          const auto existingTarget
+              = temporaryPath (directory, "MyWorkout.fit");
+          std::ofstream output{ existingTarget };
+          output << "previous content";
+          output.close ();
+          bool overwriteAsked{ false };
+          fixture.setOverwritePrompt (
+              [&overwriteAsked] (const std::filesystem::path &)
+                {
+                  overwriteAsked = true;
+                  return false;
+                });
+
+          const auto extensionlessPath
+              = temporaryPath (directory, "MyWorkout");
+          const auto finalized = fixture.finalizeSaveTarget (
+              extensionlessPath, SaveFileFormat::Fit);
+          checks.checkTrue (overwriteAsked,
+                            "the completed target is confirmed before "
+                            "replacing");
+          checks.checkTrue (!finalized.has_value (),
+                            "declining the overwrite cancels the target");
+          fixture.saveFileAs (std::nullopt);
+          checks.checkTrue (std::filesystem::exists (existingTarget),
+                            "the existing file survives the decline");
+          checks.checkTrue (fixture.fileName ().isEmpty (),
+                            "the decline keeps the file association empty");
+        });
+
+  // Accepting the overwrite replaces the existing file: the finalized
+  // target saves under it and the filename is adopted.
+  registry.add (
+      "file.overwritePromptAcceptOverwrites",
+      [] (testing::FailureCollector &checks)
+        {
+          QTemporaryDir directory;
+          checks.requireTrue (directory.isValid (),
+                              "temporary directory is available");
+          MainWindowFixture fixture;
+          checks.requireTrue (
+              fixture.loadWorkout (makeFileWorkout ()).has_value (),
+              "workout is loaded before save");
+          const auto existingTarget
+              = temporaryPath (directory, "MyWorkout.fit");
+          std::ofstream output{ existingTarget };
+          output << "previous content";
+          output.close ();
+          fixture.setOverwritePrompt ([] (const std::filesystem::path &)
+                                        { return true; });
+
+          const auto extensionlessPath
+              = temporaryPath (directory, "MyWorkout");
+          const auto finalized = fixture.finalizeSaveTarget (
+              extensionlessPath, SaveFileFormat::Fit);
+          checks.requireTrue (finalized.has_value (),
+                              "accepting the overwrite yields the target");
+          fixture.saveFileAs (finalized);
+          checks.checkTrue (std::filesystem::exists (existingTarget),
+                            "the accepted overwrite writes the file");
+          checks.checkEq (fixture.fileName (),
+                          QString::fromStdString (existingTarget.string ()),
+                          "the save adopts the overwritten filename");
         });
 
   registry.add (
@@ -278,7 +438,7 @@ void registerFileWorkflowTests ()
           const auto expectedName{
             QString::fromStdString (filePath.string ()),
           };
-          fixture.saveFileAs (expectedName);
+          fixture.saveFileAs (filePath);
           checks.checkEq (fixture.fileName (), expectedName,
                           "save-as establishes the direct-save filename");
 
@@ -472,7 +632,7 @@ void registerFileWorkflowTests ()
           checks.requireTrue (directory.isValid (),
                               "temporary directory is available");
           const auto savePath{ temporaryPath (directory, "saved.plan") };
-          fixture.saveFileAs (QString::fromStdString (savePath.string ()));
+          fixture.saveFileAs (savePath);
           checks.checkTrue (std::filesystem::exists (savePath),
                             "save created the file");
           checks.checkTrue (!saveAction->isEnabled (),
@@ -490,8 +650,7 @@ void registerFileWorkflowTests ()
           QTemporaryDir directory;
           checks.requireTrue (directory.isValid (),
                               "temporary directory is available");
-          const auto savePath = QString::fromStdString (
-              temporaryPath (directory, "edited.plan").string ());
+          const auto savePath{ temporaryPath (directory, "edited.plan") };
 
           MainWindowFixture fixture;
           checks.requireTrue (

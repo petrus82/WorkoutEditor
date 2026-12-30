@@ -548,12 +548,26 @@ void MainWindowFixture::openFile (const std::optional<QString> &selectedFile)
 /**
  * @brief Injects the file-dialog result of a Save As action.
  *
- * @param selectedFile The path the save-as dialog would have returned, or
- *        std::nullopt when the user cancelled.
+ * @param selectedFile The finalized target the save dialog would have
+ *        returned, or std::nullopt when the user cancelled.
  * @post The window's save-as flow runs with the given selection.
  */
-void MainWindowFixture::saveFileAs (const std::optional<QString> &selectedFile)
+void MainWindowFixture::saveFileAs (
+    const std::optional<std::filesystem::path> &selectedFile)
 { MainWindowUITests::saveFileAs (m_window, selectedFile); }
+
+/**
+ * @brief Drives the save dialog's decision logic without a dialog.
+ *
+ * @param file The target the save dialog would have returned.
+ * @param format The format the dialog's selected filter offers.
+ * @return The finalized target, or nullopt when the injected overwrite
+ *         prompt declines.
+ */
+std::optional<std::filesystem::path>
+MainWindowFixture::finalizeSaveTarget (const std::filesystem::path &file,
+                                       SaveFileFormat format)
+{ return MainWindowUITests::finalizeSaveTarget (m_window, file, format); }
 
 /**
  * @brief Triggers the window's save flow.
@@ -605,6 +619,16 @@ bool MainWindowFixture::intensityTargetsDiffer () const noexcept
 void MainWindowFixture::setLowHighChoicePrompt (
     std::function<LowHighSaveChoice ()> prompt)
 { MainWindowUITests::setLowHighChoicePrompt (m_window, std::move (prompt)); }
+
+/**
+ * @brief Injects the answer of the overwrite question.
+ *
+ * @param prompt The replacement for the modal question; the save target
+ *        finalization calls it instead of opening the dialog.
+ */
+void MainWindowFixture::setOverwritePrompt (
+    std::function<bool (const std::filesystem::path &)> prompt)
+{ MainWindowUITests::setOverwritePrompt (m_window, std::move (prompt)); }
 
 /**
  * @brief Selects the tree row for the given model index.

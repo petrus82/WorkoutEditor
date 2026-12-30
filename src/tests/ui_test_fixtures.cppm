@@ -325,7 +325,13 @@ public:
 
   void openFile (const std::optional<QString> &selectedFile);
 
-  void saveFileAs (const std::optional<QString> &selectedFile);
+  void saveFileAs (const std::optional<std::filesystem::path> &selectedFile);
+
+  // The dialog-free counterpart of the save dialog's decision logic: drives
+  // the extension completion and the overwrite confirmation without a dialog.
+  std::optional<std::filesystem::path>
+  finalizeSaveTarget (const std::filesystem::path &file,
+                      SaveFileFormat format);
 
   void save ();
 
@@ -342,6 +348,11 @@ public:
   // Injects the answer of the low/high save question, so tests drive the
   // collapse-and-save outcomes without opening the dialog.
   void setLowHighChoicePrompt (std::function<LowHighSaveChoice ()> prompt);
+
+  // Injects the answer of the overwrite question, so tests drive the
+  // overwrite outcomes without opening the dialog.
+  void setOverwritePrompt (
+      std::function<bool (const std::filesystem::path &)> prompt);
 
   bool selectRow (const QModelIndex &index);
 

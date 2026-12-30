@@ -175,14 +175,45 @@ private:
   // target: FIT and PLAN always support low/high pairs, ERG and MRC never do.
   static QString compatibleSaveFileFilter ();
 
+  // The formats behind compatibleSaveFileFilter, in display order; the
+  // change-format path offers exactly these.
+  static std::array<SaveFileFormat, 2> compatibleSaveFileFormats ();
+
   static QString saveFiltersFor (std::span<const SaveFileFormat> formats);
 
-  // The modal save dialog: one filter entry set, the current file name
-  // preselected.
-  // @return The selected file, or nullopt when the dialog is cancelled.
-  std::optional<QString> openSaveFileDialog (const QString &nameFilter);
+  // The modal save dialog: one filter entry per offered format, the current
+  // file name preselected. The chosen name is completed with the extension
+  // of the selected format's entry when it carries none, and replacing an
+  // existing file is confirmed through m_overwritePrompt.
+  // @return The selected file, or nullopt when the dialog is cancelled, the
+  //         selection is empty, or the overwrite is declined.
+  std::optional<std::filesystem::path>
+  saveFileDialog (std::span<const SaveFileFormat> formats);
 
-  void saveFileAsSelected (const std::optional<QString> &selectedFile);
+  // The dialog-free decision logic behind the save dialog's result: completes
+  // an extension-less name with the format's extension and confirms replacing
+  // an existing file — only a completed name escapes the dialog's own
+  // overwrite confirmation. Tests drive it without a dialog.
+  // @return The finalized target, or nullopt when the overwrite is declined.
+  std::optional<std::filesystem::path>
+  finalizeSaveTarget (const std::filesystem::path &file,
+                      SaveFileFormat format) const;
+
+  // The file extension of one save format, e.g. ".fit".
+  static std::string_view saveFormatExtension (SaveFileFormat format);
+
+  // The format whose filter entry the dialog currently shows; the dialog
+  // builds its filter list from formats, so the selected entry always matches
+  // one of them.
+  static SaveFileFormat
+  selectedSaveFormat (const QFileDialog &dialog,
+                      std::span<const SaveFileFormat> formats);
+
+  // Asks the user to confirm replacing an existing save target.
+  bool askOverwriteConfirmation (const std::filesystem::path &file);
+
+  void saveFileAsSelected (
+      const std::optional<std::filesystem::path> &selectedFile);
 
   // --- Low/high intensity target save guard ---
 
@@ -547,6 +578,12 @@ private:
   std::function<LowHighSaveChoice ()> m_lowHighChoicePrompt{
     [this] { return askLowHighSaveChoice (); }
   };
+  // The modal question behind an overwrite of an existing save target;
+  // injected by tests to answer it without a dialog.
+  std::function<bool (const std::filesystem::path &)> m_overwritePrompt{
+    [this] (const std::filesystem::path &file)
+      { return askOverwriteConfirmation (file); }
+  };
   // Whole-workout intensity basis and the unit the intensity fields last
   // displayed (needed to convert the sub-interval input on unit changes).
   IntensityBasis m_intensityBasis{ IntensityBasis::Power };
@@ -679,8 +716,23 @@ public:
   static void openFile (MainWindowUI &window,
                         const std::optional<QString> &selectedFile);
 
-  static void saveFileAs (MainWindowUI &window,
-                          const std::optional<QString> &selectedFile);
+  static void
+  saveFileAs (MainWindowUI &window,
+              const std::optional<std::filesystem::path> &selectedFile);
+
+  // The dialog-free counterpart of the save dialog's decision logic: tests
+  // drive the extension completion and the overwrite confirmation without a
+  // dialog.
+  static std::optional<std::filesystem::path>
+  finalizeSaveTarget (MainWindowUI &window, const std::filesystem::path &file,
+                      SaveFileFormat format);
+
+  // Injection hook for the overwrite question: replaces the modal question
+  // with a fixed answer, so tests drive the overwrite outcomes without
+  // opening a dialog.
+  static void setOverwritePrompt (
+      MainWindowUI &window,
+      std::function<bool (const std::filesystem::path &)> prompt);
 
   static void saveFile (MainWindowUI &window);
 
