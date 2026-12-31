@@ -16,11 +16,14 @@
 #     26.04 ship a broken libstdc++.modules.json (Ubuntu bug 2141579), so
 #     import std cannot work there - do not downgrade this runner.
 #   - Windows: MSVC (toolset >= 14.36) with the Ninja generator.
-#   - Qt 6.8.3 LTS via jurplel/install-qt-action on both platforms (the
-#     project needs qt_standard_project_setup(), which Qt < 6.5 lacks).
+#   - Qt 6.12.1 via jurplel/install-qt-action on both platforms. The version
+#     matches the local development setup and the vendored
+#     QtAdapter/generated_qt_exports.inc, which is generated against that Qt
+#     (the project needs qt_standard_project_setup(), which Qt < 6.5 lacks).
 #   - Garmin FIT SDK: garmin/fit-cpp-sdk pinned to tag 21.195.0, the version
 #     the local setup uses (workoutlib's fit_profile.cppm is generated from
-#     it). Built as a shared library by .github/ci/garminfit.
+#     it). Built by .github/ci/garminfit (shared on Linux, static on Windows
+#     because the SDK headers carry no dllexport macros).
 #
 # Security:
 #   - Least privilege: read-only contents token everywhere; the release job
@@ -46,7 +49,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  QT_VERSION: "6.8.3"
+  QT_VERSION: "6.12.1"
   CMAKE_VERSION: "4.5.2"
   FIT_SDK_REPO: "garmin/fit-cpp-sdk"
   FIT_SDK_TAG: "21.195.0"
@@ -310,7 +313,7 @@ jobs:
           foreach ($required in @(
             "workouteditor.exe",
             "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll",
-            "workoutlib.dll", "GarminFit.dll",
+            "workoutlib.dll",
             "platforms\qwindows.dll")) {
             if (-not (Test-Path (Join-Path $binDir $required))) {
               throw "Missing in staging tree: $required"
@@ -346,7 +349,7 @@ jobs:
           if (-not $exe) { throw "workouteditor.exe not found under Program Files after install" }
           foreach ($required in @(
             "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll",
-            "workoutlib.dll", "GarminFit.dll",
+            "workoutlib.dll",
             "platforms\qwindows.dll")) {
             if (-not (Test-Path (Join-Path $exe.DirectoryName $required))) {
               throw "Installed application is missing $required"

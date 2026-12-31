@@ -7,10 +7,9 @@
 # BUNDLE_RUNTIME_DEPENDENCIES (default OFF)
 #   Adds the runtime pieces that are missing from a bare install tree so the
 #   result is distributable:
-#     - the GarminFit runtime library (workoutlib links it privately, so the
-#       app needs it at runtime) is installed into the tree: bin/ on Windows
-#       (loaded from the executable directory), lib/ on Linux (found via the
-#       install RPATHs set below).
+#     - the GarminFit runtime library is installed into the tree when it is a
+#       shared library: lib/ on Linux (found via the install RPATHs set
+#       below). On Windows the CI build is static and no artifact is bundled.
 #     - on Windows, windeployqt is run over the staged executable during
 #       install, pulling the Qt runtime DLLs and plugins into the tree.
 #   CPack discovers package contents by diffing the staging tree before and
@@ -40,18 +39,25 @@ install(TARGETS ${PROJECT_NAME}
         RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 if(BUNDLE_RUNTIME_DEPENDENCIES)
-  # Bundle the GarminFit runtime library next to the app. On Windows the DLL
-  # lands in bin/ next to the executable (the loader finds it there); on Linux
-  # the shared library lands in lib/ and is found through the install RPATHs.
+  # Bundle the GarminFit runtime library next to the app. On Linux the shared
+  # library lands in lib/ and is found through the install RPATHs. On Windows
+  # the CI build is static (the SDK headers have no dllexport macros), so its
+  # code is already linked into workoutlib.dll and there is no runtime
+  # artifact to bundle; the guard below keeps the bundling correct for both.
   #
   # workoutlib's own find_package(GarminFit) ran inside the submodule's
   # directory scope, and imported targets do not propagate upwards, so find
   # the package again here to access the target.
   find_package(GarminFit REQUIRED)
 
-  install(IMPORTED_RUNTIME_ARTIFACTS Garmin::GarminFit
-          RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
-          LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  get_target_property(_garminfit_type Garmin::GarminFit TYPE)
+  if(_garminfit_type STREQUAL "SHARED_LIBRARY")
+    install(IMPORTED_RUNTIME_ARTIFACTS Garmin::GarminFit
+            RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+            LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  else()
+    message("GarminFit is ${_garminfit_type}; no runtime artifact to bundle.")
+  endif()
 
   if(WIN32)
     # Run windeployqt over the staged executable during install so the Qt

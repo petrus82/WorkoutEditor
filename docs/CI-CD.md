@@ -19,12 +19,13 @@ or a manual dispatch to build.
 
 Jobs:
 
-- **`linux`** — `ubuntu-26.04`, clang, CMake 4.5.2, Ninja, Qt 6.8.3 (via
+- **`linux`** — `ubuntu-26.04`, clang, CMake 4.5.2, Ninja, Qt 6.12.1 (via
   `jurplel/install-qt-action`), GarminFit built from the official Garmin SDK
-  source, Release build, `ctest`, install-tree verification (`ldd`), CPack TGZ.
-- **`windows`** — `windows-2025`, MSVC + Ninja, Qt 6.8.3 (`win64_msvc2022_64`),
-  GarminFit built from source, Release build, `ctest`, WiX v3 MSI via CPack plus
-  a portable ZIP, MSI silent install/uninstall verification.
+  source (shared library), Release build, `ctest`, install-tree verification
+  (`ldd`), CPack TGZ.
+- **`windows`** — `windows-2025`, MSVC + Ninja, Qt 6.12.1 (`win64_msvc2022_64`),
+  GarminFit built from source (static library), Release build, `ctest`, WiX v3
+  MSI via CPack plus a portable ZIP, MSI silent install/uninstall verification.
 - **`release`** — only for `v*` tags, needs both build jobs, publishes the GitHub
   Release (MSI + tarball + SHA-256 sidecars). Tags containing `-` (e.g.
   `v0.1.0-rc1`) are published as pre-releases.
@@ -50,7 +51,7 @@ Security posture:
 | Compiler (Linux) | clang (Ubuntu 26.04 default: LLVM 21) | CMake requires clang ≥ 19.1 with libstdc++ for `import std`. |
 | Compiler (Windows) | MSVC (windows-2025 image) | CMake requires MSVC toolset ≥ 14.36 (VS 17.6+) for `import std`. Since June 2026 the `windows-2025` label points to the Visual Studio 2026 image (toolset 14.5x), which satisfies the requirement; `windows-2022` (VS 2022, toolset 14.4x) remains a valid fallback. The workflow loads the Visual Studio developer shell explicitly (vswhere + `Enter-VsDevShell`) and passes `cl` as the compiler, because the runner's default shell does not reliably expose the MSVC tools (a first CI run picked GNU 15.2 instead). |
 | Generator | Ninja (≥ 1.11) | The only generator family CMake supports for `import std`. |
-| Qt | 6.8.3 LTS | The project calls `qt_standard_project_setup()`, which Qt < 6.5 does not provide. 6.8 is the current LTS. Linux packages install under the architecture name `linux_gcc_64` — the Qt repository metadata name since 6.7; the legacy `gcc_64` no longer resolves for 6.8.x. |
+| Qt | 6.12.1 | The project calls `qt_standard_project_setup()`, which Qt < 6.5 does not provide. 6.12.1 matches the local development setup and the vendored `QtAdapter/generated_qt_exports.inc` (generated against that Qt); keep the two in sync when either is upgraded. Linux packages install under the architecture name `linux_gcc_64` — the Qt repository metadata name since 6.7; the legacy `gcc_64` no longer resolves. |
 | Garmin FIT SDK | `garmin/fit-cpp-sdk` tag `21.195.0` | The version the local development setup uses; workoutlib's `fit_profile.cppm` is generated from this SDK's `fit_profile.hpp`. |
 | WiX | v3.14 binaries (`wix314rtm`) | CPack's WIX generator drives the v3 tools `candle`/`light`; the default template already provides `MajorUpgrade` handling. |
 
@@ -59,17 +60,18 @@ Security posture:
 ### CI runners (installed by the workflow)
 
 - Linux: `clang`, `g++` (libstdc++ headers + `libstdc++.modules.json` for
-  `import std`), `ninja-build`, CMake 4.5.2, Qt 6.8.3 (action, with its
+  `import std`), `ninja-build`, CMake 4.5.2, Qt 6.12.1 (action, with its
   runtime dependencies via `install-deps`).
 - Windows: MSVC + Ninja (preinstalled; the workflow loads the Visual Studio
-  developer shell explicitly), CMake 4.5.2, WiX v3 binaries, Qt 6.8.3 (action).
+  developer shell explicitly), CMake 4.5.2, WiX v3 binaries, Qt 6.12.1 (action).
 
 ### Application runtime (end users)
 
-- **Windows MSI**: self-contained — the executable ships with the Qt DLLs,
-  plugins, `workoutlib.dll` and `GarminFit.dll` (deployed by `windeployqt`
-  during install). The Microsoft VC++ 2015+ redistributable may still be
-  required on machines without it.
+- **Windows MSI**: self-contained — the executable ships with the Qt DLLs and
+  plugins (deployed by `windeployqt` during install) and `workoutlib.dll`.
+  GarminFit is linked statically into `workoutlib.dll`, so no `GarminFit.dll`
+  is shipped. The Microsoft VC++ 2015+ redistributable may still be required on
+  machines without it.
 - **Linux tarball**: not self-contained. The target machine needs a Qt6
   runtime (Core/Gui/Widgets; e.g. `qt6-base` on Debian/Ubuntu and Arch). The
   bundled `libworkoutlib.so` and `libGarminFit.so` are found via install
@@ -138,9 +140,13 @@ install step.
   (broken `libstdc++.modules.json` before that). The workflow pins
   `ubuntu-26.04`; if GitHub retires the label, switch to a newer LTS image with
   the same property, not to `ubuntu-24.04`.
-- **Qt version coupling on Linux**: the tarball is built against Qt 6.8.3; a
+- **Qt version coupling on Linux**: the tarball is built against Qt 6.12.1; a
   target machine with an older Qt6 may miss symbols. A self-contained
   AppImage/Flatpak could remove this requirement (future work).
+- **Vendored Qt export list**: `QtAdapter/generated_qt_exports.inc` is
+  generated by the sibling QtAdapter project's `qt-export-generator` tool and
+  committed here; the CI Qt version (`QT_VERSION`) must match the Qt the file
+  was generated against. Regenerate and re-commit it when either is upgraded.
 - **No DEB/RPM packages**: CPack DEB would tie the package to the distro's Qt
   version, which mismatches the CI Qt; the tarball is the supported Linux
   distribution format.
@@ -148,8 +154,9 @@ install step.
   trigger SmartScreen warnings.
 - **The GarminFit SDK is built from source in CI** (official
   `garmin/fit-cpp-sdk` repository, pinned tag). The Garmin FIT SDK license
-  applies to its use and redistribution; the bundled `GarminFit.dll`/
-  `libGarminFit.so` in the artifacts are covered by it.
+  applies to its use and redistribution; on Linux the bundled `libGarminFit.so`
+  and on Windows the GarminFit code linked into `workoutlib.dll` are covered by
+  it.
 - **Coverage/sanitizers are not run in CI** — they are local development aids
   (`ninja coverage_target`, `ENABLE_SANITIZERS`); CI focuses on the Release
   build, tests and packaging.

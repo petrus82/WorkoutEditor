@@ -13,7 +13,10 @@ export module Qt;
 import std;
 
 export {
-#include "../../QtAdapter/generated_qt_exports.inc"
+// Vendored, generated content: the Qt export list produced by the
+// qt-export-generator tool of the sibling QtAdapter project (regenerate it
+// there and copy the result over when Qt is upgraded). Do not edit by hand.
+#include "../QtAdapter/generated_qt_exports.inc"
 
 #undef QStringLiteral
   // Not exactly the same, but it does what it should do
