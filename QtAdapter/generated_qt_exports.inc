@@ -2104,12 +2104,10 @@ namespace QtOrderingPrivate { using ::QtOrderingPrivate::qt_tuple_pop_front; }
 namespace QtOrderingPrivate { using ::QtOrderingPrivate::qt_tuple_pop_front_impl; }
 namespace QtOrderingPrivate { using ::QtOrderingPrivate::reversed; }
 namespace QtOrderingPrivate { using ::QtOrderingPrivate::strongOrderingCompareDefaultImpl; }
-namespace QtOrderingPrivate { using ::QtOrderingPrivate::synthThreeWay; }
 namespace QtOrderingPrivate { using ::QtOrderingPrivate::threeWayOrWeakCompare; }
 namespace QtOrderingPrivate { using ::QtOrderingPrivate::toUnderlying; }
 namespace QtOrderingPrivate { using ::QtOrderingPrivate::to_Qt; }
 namespace QtOrderingPrivate { using ::QtOrderingPrivate::to_std; }
-namespace QtOrderingPrivate { using ::QtOrderingPrivate::weakComparator; }
 using ::QtPluginInstanceFunction;
 using ::QtPluginMetaDataFunction;
 namespace QtSharedPointer { using ::QtSharedPointer::CustomDeleter; }
