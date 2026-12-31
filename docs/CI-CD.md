@@ -172,6 +172,12 @@ install step.
 - **Coverage/sanitizers are not run in CI** — they are local development aids
   (`ninja coverage_target`, `ENABLE_SANITIZERS`); CI focuses on the Release
   build, tests and packaging.
+- **Local Windows builds**: `cmake --preset "MSVC Debug Build"` requires a
+  Visual Studio developer shell so `cl.exe` is on PATH (MSVC uses no toolchain
+  file). MSVC toolsets before 14.52 have no `/std:c++23` switch, so CMake
+  compiles them with `-std:c++latest` — a C++23 superset (e.g. the CI-pinned
+  14.44); toolsets 14.52+ emit `-std:c++23`. The project requests C++23
+  everywhere through `CMAKE_CXX_STANDARD`.
 - **The Windows MSI was not executable-verified locally** (Linux-only dev
   machine); the workflow verifies it by silent install/uninstall on the runner
   and checks the deployed file inventory.

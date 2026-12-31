@@ -41,6 +41,17 @@
             "cacheVariables": {
                 "ENABLE_SANITIZERS": "ON"
             }
+        },
+        {
+            "name": "MSVC Debug Build",
+            "generator": "Ninja",
+            "warnings": {
+                "experimental": false
+            },
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
         }
     ]
 }
