@@ -325,6 +325,77 @@ jobs:
           # that contains it; the test executable would otherwise not start.
           $workoutlibDir = (Get-ChildItem build -Recurse -Filter "workoutlib.dll" -ErrorAction SilentlyContinue | Select-Object -First 1).DirectoryName
           if ($workoutlibDir) { $env:Path = "$workoutlibDir;$env:Path" }
+
+          # The test executable must exist; a missing one makes ctest fail
+          # opaquely.
+          if (-not (Test-Path "build/Tests.exe")) {
+            throw "Test executable build/Tests.exe not found - the Build step did not produce it"
+          }
+
+          # The offscreen platform plugin must be present: without it Qt pops
+          # a modal error dialog on Windows, which blocks forever on a
+          # headless runner.
+          $offscreenPlugin = Join-Path $env:QT_ROOT_DIR "plugins\platforms\qoffscreen.dll"
+          if (-not (Test-Path $offscreenPlugin)) {
+            throw "offscreen platform plugin missing: $offscreenPlugin"
+          }
+
+          # Every DLL import of the test binary, workoutlib.dll and the Qt
+          # DLLs must resolve on PATH: a missing one makes the Windows loader
+          # show a modal dialog that blocks the process forever. (api-ms-win-*
+          # are OS API sets, not files - skip them.)
+          $objdump = "C:\msys64\ucrt64\bin\objdump.exe"
+          $pathDirs = $env:Path -split ';'
+          $peFiles = @("build/Tests.exe")
+          if ($workoutlibDir) { $peFiles += (Join-Path $workoutlibDir "workoutlib.dll") }
+          $peFiles += (Get-ChildItem (Join-Path $env:QT_ROOT_DIR "bin") -Filter "Qt6*.dll" | ForEach-Object FullName)
+          $unresolved = @()
+          if (Test-Path $objdump) {
+            foreach ($pe in $peFiles) {
+              $imports = & $objdump -p $pe 2>$null |
+                Select-String "DLL Name:" |
+                ForEach-Object { ($_.Line -split "DLL Name:")[1].Trim() }
+              foreach ($import in $imports) {
+                if ($import -like "api-ms-win-*") { continue }
+                $resolved = $false
+                foreach ($dir in $pathDirs) {
+                  if ($dir -and (Test-Path (Join-Path $dir $import))) { $resolved = $true; break }
+                }
+                if (-not $resolved) { $unresolved += "$(Split-Path $pe -Leaf) -> $import" }
+              }
+            }
+          } else {
+            Write-Host "objdump not found; skipping the DLL import check"
+          }
+          if ($unresolved) {
+            throw ("Unresolved DLL imports (would trigger the Windows loader dialog): " + ($unresolved -join "; "))
+          }
+
+          # Run the test binary directly with a hard timeout and captured
+          # output: if it hangs, the step fails with the tail of the output
+          # instead of blocking the job until the job timeout. The registry
+          # flushes per test, so the tail shows the last completed test.
+          $outFile = Join-Path $env:RUNNER_TEMP "tests-stdout.txt"
+          $errFile = Join-Path $env:RUNNER_TEMP "tests-stderr.txt"
+          $proc = Start-Process -FilePath "build/Tests.exe" -ArgumentList "-platform", "offscreen" `
+            -RedirectStandardOutput $outFile -RedirectStandardError $errFile `
+            -PassThru -NoNewWindow
+          if (-not $proc.WaitForExit(300000)) {
+            $proc.Kill()
+            Write-Host "--- stdout (tail) ---"
+            if (Test-Path $outFile) { Get-Content $outFile -Tail 40 }
+            Write-Host "--- stderr (tail) ---"
+            if (Test-Path $errFile) { Get-Content $errFile -Tail 40 }
+            throw "Test binary did not finish within 300s (killed)"
+          }
+          Write-Host "--- stdout (tail) ---"
+          if (Test-Path $outFile) { Get-Content $outFile -Tail 40 }
+          Write-Host "--- stderr (tail) ---"
+          if (Test-Path $errFile) { Get-Content $errFile -Tail 40 }
+          if ($proc.ExitCode -ne 0) {
+            throw "Test binary exited with code $($proc.ExitCode)"
+          }
+
           ctest --test-dir build --output-on-failure
 
       - name: Install to staging tree (runs windeployqt)

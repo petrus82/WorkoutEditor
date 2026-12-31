@@ -367,6 +367,10 @@ int Registry::runTests (const std::vector<std::string> &filters,
           ++passedCount;
           output << std::format ("[PASS] {}\n", testName);
         }
+      // Flush per test: when the stream is redirected to a file (CI), it is
+      // fully buffered and buffered output is lost if the runner is killed
+      // hard (e.g. by a CI timeout), hiding where a hang occurred.
+      output.flush ();
     }
 
   if (runCount == 0)
