@@ -320,6 +320,23 @@ jobs:
           # (the tests run with -platform offscreen, no display needed).
           $env:Path = "$env:QT_ROOT_DIR\bin;$env:Path"
           $env:QT_PLUGIN_PATH = "$env:QT_ROOT_DIR\plugins"
+          # The compiler's bin must come ahead of Qt's bin: Qt's bin ships its
+          # own (older) MinGW runtime DLLs, and the loader searches PATH in
+          # order. The test binary was built against MSYS2's libstdc++ 16.2;
+          # Qt's older copy lacks newer exports, and loading it crashes the
+          # process at startup with STATUS_ENTRYPOINT_NOT_FOUND (0xC0000139)
+          # before any output. libstdc++ is backward compatible, so Qt's own
+          # DLLs work fine with the newer library.
+          $compilerBin = Split-Path -Parent (Get-Command clang++.exe -ErrorAction Stop).Source
+          $env:Path = "$compilerBin;$env:Path"
+          # Evidence for loader decisions: which libstdc++-6.dll wins.
+          $libstdc++Dir = ($env:Path -split ';' |
+            Where-Object { $_ -and (Test-Path (Join-Path $_ "libstdc++-6.dll")) } |
+            Select-Object -First 1)
+          if ($libstdc++Dir) {
+            $libstdcxxDll = Join-Path $libstdc++Dir "libstdc++-6.dll"
+            Write-Host "libstdc++-6.dll resolves to $libstdcxxDll (version $((Get-Item $libstdcxxDll).VersionInfo.FileVersion))"
+          }
           # Windows resolves workoutlib.dll (a shared library built in a
           # subdirectory) via PATH - there is no RPATH - so add the directory
           # that contains it; the test executable would otherwise not start.
