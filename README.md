@@ -69,12 +69,19 @@ LTO is only enabled for Release builds.
 
 Windows builds use **clang targeting MinGW-w64/UCRT** from the MSYS2
 **UCRT64** environment (clang++ plus GCC's libstdc++ plus ninja), wired up by
-`cmake/clang-mingw-toolchain.cmake` and the `Clang MinGW Debug Build` /
-`Clang MinGW Release Build` presets.
-The UCRT64 ABI matches Qt's `win64_llvm_mingw` binaries, which CI installs.
+the toolchain file `cmake/clang-mingw-toolchain.cmake` and the `Clang MinGW
+Debug Build` / `Clang MinGW Release Build` presets.
 `import std` works because MSYS2's GCC libstdc++ ships a working
 `libstdc++.modules.json` module manifest (verified with GCC 16.2 + Clang 23 on
 the CI runner).
+
+CI installs Qt's **`win64_mingw`** binaries (GCC-built, libstdc++ ABI), not
+`win64_llvm_mingw`: the latter is built with **libc++**, so its std-crossing
+exports (`QString::toStdString`, `QMetaType::registerConverterFunction`, ...)
+are mangled with `std::__1` / an untagged `std::string` and cannot link
+against a libstdc++ build. `win64_mingw` exports the libstdc++ manglings
+(`B5cxx11`-tagged `toStdString`, plain `std::function`), which match this
+toolchain exactly.
 
 **Why not MSVC?** Both MSVC toolsets available on the CI runner crash with an
 internal compiler error while compiling the module interface units that import
