@@ -34,10 +34,9 @@ The codebase is written in C++23 with C++20 modules (`import std` included), bui
 - Clang ≥ 22 (tested with 23) or GCC 16
 - Qt 6 (Core, Gui, Widgets)
 - Garmin FIT C++ SDK (headers; required by workoutlib)
-- libmd (required by workoutlib)
 - The workoutlib submodule (`external/WorkoutLib`, remote: `github.com/petrus82/workoutlib`) is built from source via `add_subdirectory` — no install step. A system-installed `workoutlib` package is only a fallback for checkouts without the submodule.
 
-workoutlib's own test suite additionally needs gtest and Java with the SDK's `FitCSVTool.jar`; those are not needed to build the editor.
+workoutlib's own test suite additionally needs gtest, libmd and Java with the SDK's `FitCSVTool.jar`; those are not needed to build the editor.
 
 ## Building
 

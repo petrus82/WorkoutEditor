@@ -21,6 +21,13 @@ option(ENABLE_SANITIZERS
        "Build test binaries with ASan/UBSan/LSan (coverage is disabled)" OFF)
 message("Sanitizers: ${ENABLE_SANITIZERS}")
 
+## Test coverage: instruments the test binary with Clang's profiling flags and
+## adds the `coverage_target` ninja target (see cmake/coverage.cmake). It is a
+## local development aid; CI disables it (the runners lack llvm-profdata/llvm-cov).
+option(ENABLE_TEST_COVERAGE
+       "Instrument the test binary with coverage (requires llvm-profdata/llvm-cov)" ON)
+message("Test coverage: ${ENABLE_TEST_COVERAGE}")
+
 # Qt stuff
 set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC ON)
@@ -184,8 +191,9 @@ include(CTest)
 enable_testing()
 
 # Add test coverage flags for Clang (coverage is incompatible with sanitizers,
-# so it is disabled in sanitizer builds)
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT ENABLE_SANITIZERS)
+# so it is disabled in sanitizer builds; CI disables it entirely)
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT ENABLE_SANITIZERS
+   AND ENABLE_TEST_COVERAGE)
   message("Enabling test coverage flags for Clang")
   target_compile_options(Tests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
   target_link_options(Tests PRIVATE -fprofile-instr-generate -fcoverage-mapping)
@@ -235,8 +243,10 @@ else()
     ENVIRONMENT "LLVM_PROFILE_FILE=${CMAKE_BINARY_DIR}/tests.profraw")
 endif()
 
-# Get test coverage data (disabled in sanitizer builds)
-if(NOT ENABLE_SANITIZERS)
+# Get test coverage data (disabled in sanitizer builds and when CI turns off
+# ENABLE_TEST_COVERAGE; the option is declared with the other configuration
+# switches above)
+if(NOT ENABLE_SANITIZERS AND ENABLE_TEST_COVERAGE)
   include(coverage)
 endif()
 

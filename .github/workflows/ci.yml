@@ -79,10 +79,9 @@ jobs:
           # guarantees /usr/bin/clang. g++: clang++ -stdlib=libstdc++ compiles
           # against the GCC libstdc++ headers, and the working
           # libstdc++.modules.json (needed for import std) ships with
-          # libstdc++-dev, which g++ pulls in. libmd-dev provides libmd.so,
-          # which workoutlib links. ninja is preinstalled on the runners;
-          # installing it keeps the job self-contained.
-          sudo apt-get install -y clang g++ ninja-build libmd-dev
+          # libstdc++-dev, which g++ pulls in. ninja is preinstalled on the
+          # runners; installing it keeps the job self-contained.
+          sudo apt-get install -y clang g++ ninja-build
 
       - name: Install Qt ${{ env.QT_VERSION }}
         id: install-qt
@@ -126,15 +125,12 @@ jobs:
 
       - name: Configure (Release)
         run: |
-          # workoutlib locates libmd via find_library; pass the discovered
-          # path explicitly so the multiarch location is found reliably.
-          libmd_so="$(find /usr/lib -name libmd.so -print -quit)"
           cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DCMAKE_PREFIX_PATH="${{ steps.install-qt.outputs.qt-root-dir }};${RUNNER_TEMP}/garminfit-prefix" \
-            -Dlibmd_LIBRARY="${libmd_so}" \
             -DBUNDLE_RUNTIME_DEPENDENCIES=ON \
+            -DENABLE_TEST_COVERAGE=OFF \
             -DCPACK_PACKAGE_VERSION="${{ steps.package-version.outputs.version }}"
 
       - name: Build
@@ -286,6 +282,7 @@ jobs:
             "-DCMAKE_CXX_COMPILER=cl",
             "-DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }};$env:RUNNER_TEMP\garminfit-prefix",
             "-DBUNDLE_RUNTIME_DEPENDENCIES=ON",
+            "-DENABLE_TEST_COVERAGE=OFF",
             "-DCPACK_PACKAGE_VERSION=${{ steps.package-version.outputs.version }}"
           )
           cmake @cmakeArgs

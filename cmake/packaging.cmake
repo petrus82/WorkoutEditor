@@ -22,8 +22,8 @@
 #            CI provides on PATH; CPack locates them via find_program, which
 #            falls back to the system PATH) plus ZIP (portable application
 #            tree).
-#   Linux:   TGZ (portable tarball; the Qt6 runtime and libmd are system
-#            requirements of the target machine and are not bundled).
+#   Linux:   TGZ (portable tarball; the Qt6 runtime is a system requirement
+#            of the target machine and is not bundled).
 
 option(BUNDLE_RUNTIME_DEPENDENCIES
        "Bundle runtime dependencies (GarminFit, Qt via windeployqt) into the install tree"

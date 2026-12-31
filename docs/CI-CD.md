@@ -59,8 +59,8 @@ Security posture:
 ### CI runners (installed by the workflow)
 
 - Linux: `clang`, `g++` (libstdc++ headers + `libstdc++.modules.json` for
-  `import std`), `ninja-build`, `libmd-dev` (apt), CMake 4.5.2, Qt 6.8.3
-  (action, with its runtime dependencies via `install-deps`).
+  `import std`), `ninja-build`, CMake 4.5.2, Qt 6.8.3 (action, with its
+  runtime dependencies via `install-deps`).
 - Windows: MSVC + Ninja (preinstalled; the workflow loads the Visual Studio
   developer shell explicitly), CMake 4.5.2, WiX v3 binaries, Qt 6.8.3 (action).
 
@@ -71,9 +71,9 @@ Security posture:
   during install). The Microsoft VC++ 2015+ redistributable may still be
   required on machines without it.
 - **Linux tarball**: not self-contained. The target machine needs a Qt6
-  runtime (Core/Gui/Widgets) and `libmd` (e.g. `qt6-base` and `libmd0` on
-  Debian/Ubuntu, `qt6-base` and `libmd` on Arch). The bundled `libworkoutlib.so`
-  and `libGarminFit.so` are found via install RPATHs.
+  runtime (Core/Gui/Widgets; e.g. `qt6-base` on Debian/Ubuntu and Arch). The
+  bundled `libworkoutlib.so` and `libGarminFit.so` are found via install
+  RPATHs.
 
 ## How to trigger builds
 
