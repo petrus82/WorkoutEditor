@@ -54,6 +54,13 @@ message("GarminFit SDK sources: ${FIT_SDK_SOURCES}")
 # library works there.
 if(WIN32)
   add_library(GarminFit STATIC ${FIT_SDK_SOURCES})
+  # CMake names static archives MSVC-style (GarminFit.lib) under MSVC but
+  # Unix-style (libGarminFit.a) under MinGW; the clang/MinGW build produced
+  # libGarminFit.a, which the generated config package below does not
+  # reference. Pin the MSVC-style name so the config works with either
+  # Windows compiler. The archive stays in GNU ar format - clang/ld/lld link
+  # it regardless of the extension.
+  set_target_properties(GarminFit PROPERTIES PREFIX "" SUFFIX ".lib")
 else()
   add_library(GarminFit SHARED ${FIT_SDK_SOURCES})
 endif()
