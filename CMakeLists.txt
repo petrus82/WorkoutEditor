@@ -35,6 +35,14 @@ message("Test coverage: ${ENABLE_TEST_COVERAGE}")
 option(ENABLE_LTO "Enable link-time optimization for Release builds" ON)
 message("LTO: ${ENABLE_LTO}")
 
+# Strict warnings for our own Clang builds — a code-quality gate so latent
+# issues fail the build instead of slipping downstream. Clang only: MSVC
+# release builds deliberately stay warning-quiet, and third-party code
+# (GarminFit, Qt) is compiled without these flags.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  add_compile_options(-Wall -Wextra -Werror)
+endif()
+
 # Qt stuff
 set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC ON)

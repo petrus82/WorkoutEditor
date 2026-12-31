@@ -80,7 +80,20 @@ public:
                 std::source_location location
                 = std::source_location::current ())
   {
-    if (actual == expected)
+    bool equal;
+    if constexpr (std::is_integral_v<ActualType>
+                  && std::is_integral_v<ExpectedType>)
+      {
+        // Mixed-signedness integers (e.g. a size against an int literal) are
+        // well-defined for equality but trip -Wsign-compare; cmp_equal
+        // performs the comparison without the warning.
+        equal = std::cmp_equal (actual, expected);
+      }
+    else
+      {
+        equal = actual == expected;
+      }
+    if (equal)
       {
         return true;
       }

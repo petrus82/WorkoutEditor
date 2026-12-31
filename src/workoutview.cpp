@@ -359,7 +359,7 @@ Signal<const Interval *> &WorkoutView::intervalSelected ()
  *       axis unit captions, and all intervals with the selected one
  *       highlighted.
  */
-void WorkoutView::paintEvent (QPaintEvent *event)
+void WorkoutView::paintEvent (QPaintEvent *)
 {
   QPainter painter (this);
   const QRectF rect = plotArea ();
@@ -1028,7 +1028,10 @@ void WorkoutView::drawRepeats (QPainter &painter, const Interval *interval,
       const auto repeatIndex
           = std::distance (repeatEnd, endPositions.rend ()) - 1;
 
-      if (repeatIndex + 1 < repeats.size () && !repeats.empty ())
+      // repeatIndex is a non-negative step index; compare it as size_type so
+      // the bounds check against repeats.size() stays unsigned.
+      if (static_cast<std::size_t> (repeatIndex + 1) < repeats.size ()
+          && !repeats.empty ())
         {
           const auto previousTimes = repeats.at (repeatIndex + 1).times;
           for (std::uint32_t index = 1; index < previousTimes; ++index)

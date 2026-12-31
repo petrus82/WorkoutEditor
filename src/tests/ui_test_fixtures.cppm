@@ -16,13 +16,16 @@ constexpr int modalWatchdogIntervalMs{ 2000 };
 
 // The INI file name the zone-color fixture sandbox uses.
 const QLatin1StringView zoneColorIniFileName{ "/zone_colors.ini" };
+}
 
-QString zoneColorIniPath (const QTemporaryDir &tempDir)
+// Exported, not internal: ZoneColorsFixture's member initializer below calls
+// it and importing translation units construct that fixture, so the helper
+// must be visible across the module boundary.
+export QString zoneColorIniPath (const QTemporaryDir &tempDir)
 {
   QString filePath{ tempDir.path () };
   filePath += zoneColorIniFileName;
   return filePath;
-}
 }
 
 export struct PowerValues

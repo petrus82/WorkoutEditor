@@ -16,7 +16,6 @@ namespace
 constexpr int testViewWidth{ 800 };
 constexpr int testViewHeight{ 600 };
 constexpr int plotLeftEdge{ 50 };
-constexpr int plotTopEdge{ 100 };
 constexpr int plotBottomEdge{ 550 };
 constexpr int plotRightEdge{ 790 };
 constexpr double plotCenterX{

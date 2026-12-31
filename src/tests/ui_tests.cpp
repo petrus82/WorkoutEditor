@@ -1783,7 +1783,6 @@ void registerWorkoutUnitTests ()
           auto *intensityBox{ MainWindowUITests::intensityUnitBox (window) };
           auto *capacitySpin{ MainWindowUITests::ftpSpinBox (window) };
           auto *capacityLabel{ MainWindowUITests::capacityLabel (window) };
-          auto *workout{ MainWindowUITests::workout (window) };
 
           // Explicit global state: no max heart rate is set.
           Workouts::Workout::setMaxHeartRate (0);
