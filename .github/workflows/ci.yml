@@ -390,9 +390,11 @@ jobs:
           }
 
           # Run the test binary directly with a hard timeout and captured
-          # output: if it hangs, the step fails with the tail of the output
-          # instead of blocking the job until the job timeout. The registry
-          # flushes per test, so the tail shows the last completed test.
+          # output: if it hangs, the step fails with the output instead of
+          # blocking the job until the job timeout. The registry flushes per
+          # test, so the output shows the last completed test. The whole
+          # stdout is printed (the suite emits ~100 lines) so every failure
+          # and its diagnostic is visible.
           $outFile = Join-Path $env:RUNNER_TEMP "tests-stdout.txt"
           $errFile = Join-Path $env:RUNNER_TEMP "tests-stderr.txt"
           $proc = Start-Process -FilePath "build/Tests.exe" -ArgumentList "-platform", "offscreen" `
@@ -401,15 +403,15 @@ jobs:
           if (-not $proc.WaitForExit(300000)) {
             $proc.Kill()
             Write-Host "--- stdout (tail) ---"
-            if (Test-Path $outFile) { Get-Content $outFile -Tail 40 }
+            if (Test-Path $outFile) { Get-Content $outFile }
             Write-Host "--- stderr (tail) ---"
-            if (Test-Path $errFile) { Get-Content $errFile -Tail 40 }
+            if (Test-Path $errFile) { Get-Content $errFile -Tail 100 }
             throw "Test binary did not finish within 300s (killed)"
           }
           Write-Host "--- stdout (tail) ---"
-          if (Test-Path $outFile) { Get-Content $outFile -Tail 40 }
+          if (Test-Path $outFile) { Get-Content $outFile }
           Write-Host "--- stderr (tail) ---"
-          if (Test-Path $errFile) { Get-Content $errFile -Tail 40 }
+          if (Test-Path $errFile) { Get-Content $errFile -Tail 100 }
           if ($proc.ExitCode -ne 0) {
             throw "Test binary exited with code $($proc.ExitCode)"
           }
