@@ -1,9 +1,15 @@
 module;
 
 // clang-format off
-// Keep <bits/stdc++.h> before the Qt includes: Qt's qobjectdefs.h defines the
-// (empty) `emit` macro, which would mangle std::syncbuf::emit() in <syncstream>.
+// On libstdc++, keep <bits/stdc++.h> before the Qt includes: Qt's
+// qobjectdefs.h defines the (empty) `emit` macro, which would mangle
+// std::syncbuf::emit() in <syncstream>. The MSVC STL has no such header;
+// there `import std` supplies the standard library, and no textual header
+// parsed after the Qt includes contains syncbuf::emit, so the mangling
+// cannot occur.
+#if __has_include(<bits/stdc++.h>)
 #include <bits/stdc++.h>
+#endif
 #include <QtCore>
 #include <QtGui>
 #include <QtWidgets>
