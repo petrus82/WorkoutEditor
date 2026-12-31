@@ -248,6 +248,13 @@ jobs:
           host: windows
           target: desktop
           arch: win64_msvc2022_64
+          # Qt >= 6.11 changed the Windows repository layout to per-architecture
+          # folders (qt6_6121/qt6_6121_msvc2022_64/), which the released aqt 3.3.0
+          # cannot resolve (it looks for the old nested qt6_6121/qt6_6121/). The
+          # fix is merged in aqtinstall master but unreleased; source aqt from a
+          # pinned commit (PEP 508) so the action pip-installs it. Linux keeps the
+          # default aqt: its nested layout is unchanged and 3.3.0 resolves 6.12.1.
+          aqtsource: "aqtinstall @ git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4"
           cache: true
           set-env: false
 
