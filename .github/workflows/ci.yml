@@ -210,15 +210,43 @@ jobs:
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
             -property installationPath
           if (-not $vsPath) { throw "No Visual Studio installation with the MSVC toolset found" }
-          @"
-          Import-Module '$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll'
-          Enter-VsDevShell -VsInstallPath '$vsPath' -SkipAutomaticLocation -DevCmdArguments '-arch=x64' | Out-Null
-          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
-            throw 'cl.exe not available after Enter-VsDevShell'
+          # Pin the compiler to the side-by-side v143 (14.44) toolset: the
+          # runner's default 14.52 (VS 2026) toolset dies with an internal
+          # compiler error (C1001) when a translation unit imports the Qt
+          # module interface and instantiates QFlags templates. 14.44 is also
+          # the toolset Qt's win64_msvc2022_64 binaries were built with, so it
+          # is the ABI-natural choice. The v143 toolset ships as component
+          # Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64; find its
+          # exact version so vcvarsall loads it explicitly.
+          $toolset = Get-ChildItem (Join-Path $vsPath "VC\Tools\MSVC") -Directory |
+            Where-Object { $_.Name -like "14.44.*" } |
+            Sort-Object Name -Descending |
+            Select-Object -First 1
+          if (-not $toolset) { throw "No 14.44 (v143) toolset under $vsPath" }
+          $vcvarsall = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
+          # Helper body (placeholder-substituted below so it stays literal):
+          # run vcvarsall for the pinned toolset inside cmd, import the
+          # resulting environment into the dot-sourcing session, and verify
+          # that cl.exe really comes from the 14.44 toolset.
+          $vsdevTemplate = @'
+          $envLines = cmd /c '"__VCVARSALL__" amd64 -vcvars_ver=__TOOLSET__ >nul 2>&1 && set'
+          if ($LASTEXITCODE -ne 0) { throw 'vcvarsall.bat failed for the pinned toolset' }
+          foreach ($line in $envLines) {
+            $sep = $line.IndexOf('=')
+            if ($sep -gt 0) {
+              $name = $line.Substring(0, $sep)
+              $value = $line.Substring($sep + 1)
+              Set-Item -Path "env:$name" -Value $value
+            }
           }
-          "@ | Out-File -FilePath vsdev.ps1 -Encoding utf8
+          $clPath = (Get-Command cl.exe -ErrorAction SilentlyContinue).Source
+          if (-not $clPath) { throw 'cl.exe not available after vcvarsall' }
+          if ($clPath -notlike '*14.44.*') { throw "cl.exe is not from the 14.44 toolset: $clPath" }
+          '@
+          $vsdev = $vsdevTemplate.Replace('__VCVARSALL__', $vcvarsall).Replace('__TOOLSET__', $toolset.Name)
+          $vsdev | Out-File -FilePath vsdev.ps1 -Encoding utf8
           . .\vsdev.ps1
-          Write-Host "MSVC developer environment ready: $vsPath"
+          Write-Host "MSVC developer environment ready: $vsPath (toolset $($toolset.Name))"
 
       - name: Install CMake ${{ env.CMAKE_VERSION }}
         run: |
@@ -287,6 +315,9 @@ jobs:
       - name: Configure (Release)
         run: |
           . .\vsdev.ps1
+          # LTO off on Windows while the toolset is pinned to v143 (see the
+          # helper step): the modules ICE is a frontend crash that /GL does not
+          # influence, but dropping it removes one more variable from the build.
           $cmakeArgs = @(
             "-B", "build",
             "-G", "Ninja",
@@ -295,6 +326,7 @@ jobs:
             "-DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }};$env:RUNNER_TEMP\garminfit-prefix",
             "-DBUNDLE_RUNTIME_DEPENDENCIES=ON",
             "-DENABLE_TEST_COVERAGE=OFF",
+            "-DENABLE_LTO=OFF",
             "-DCPACK_PACKAGE_VERSION=${{ steps.package-version.outputs.version }}"
           )
           cmake @cmakeArgs

@@ -28,6 +28,13 @@ option(ENABLE_TEST_COVERAGE
        "Instrument the test binary with coverage (requires llvm-profdata/llvm-cov)" ON)
 message("Test coverage: ${ENABLE_TEST_COVERAGE}")
 
+## Link-time optimization (LTO/IPO) for Release builds. The Windows CI job
+## turns it off while it pins the MSVC toolset to v143: the modules internal
+## compiler error that build hit is a frontend crash /GL does not influence,
+## but dropping LTO removes one more variable from it.
+option(ENABLE_LTO "Enable link-time optimization for Release builds" ON)
+message("LTO: ${ENABLE_LTO}")
+
 # Qt stuff
 set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC ON)
@@ -110,7 +117,7 @@ message("Base dirs: ${BASE_DIRS}")
 # LTO
 include(CheckIPOSupported)
 check_ipo_supported(RESULT LTO_SUPPORTED OUTPUT error)
-if (LTO_SUPPORTED AND CMAKE_BUILD_TYPE MATCHES Release)
+if (LTO_SUPPORTED AND ENABLE_LTO AND CMAKE_BUILD_TYPE MATCHES Release)
     message(STATUS "LTO enabled")
     set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
 endif()
