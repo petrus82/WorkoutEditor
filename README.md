@@ -1,5 +1,7 @@
 # WorkoutEditor
 
+[![CI](https://github.com/petrus82/WorkoutEditor/actions/workflows/ci.yml/badge.svg)](https://github.com/petrus82/WorkoutEditor/actions/workflows/ci.yml)
+
 A Qt 6 desktop application for creating and editing cycling training sessions ("workouts"). It reads and writes Garmin FIT, Wahoo PLAN, ERG and MRC files through the [workoutlib](external/WorkoutLib) library and visualizes a workout as an interactive power chart with power-zone bands.
 
 The codebase is written in C++23 with C++20 modules (`import std` included), built with CMake and Ninja.
@@ -111,6 +113,18 @@ Module conventions:
 ## Development environment
 
 The repository carries a `.vscode/` setup for Visual Studio Code: the CMake Tools extension, the clangd extension (reads `.clangd` and the `build/` compilation database), the LLDB DAP extension for debugging (`launch.json`) and Coverage Gutters for coverage analysis.
+
+## CI/CD
+
+The GitHub Actions pipeline in [`.github/workflows/ci.yml`](`.github/workflows/ci.yml`) builds and tests the application on Linux (Ubuntu 26.04, clang) and Windows (MSVC + Ninja) for every pull request and push, and packages the results:
+
+- **Pull requests / pushes**: Release builds, `ctest`, and workflow artifacts — nothing is published.
+- **`v*` tags** (e.g. `v0.0.2`): additionally generates the Windows MSI (CPack + WiX) and the Linux tarball, and publishes them as a GitHub Release.
+- **Manual runs**: *Actions → CI → Run workflow*.
+
+Packaging is driven by [`cmake/packaging.cmake`](`cmake/packaging.cmake`): the `BUNDLE_RUNTIME_DEPENDENCIES` option (used by CI) installs the GarminFit runtime library and — on Windows — deploys the Qt runtime via `windeployqt` during install, so the MSI is self-contained. The Garmin FIT C++ SDK is built from the official `garmin/fit-cpp-sdk` source by the CI helper in [`.github/ci/garminfit`](`.github/ci/garminfit`).
+
+Full details — workflow architecture, pinned toolchain versions and why, triggers, releases, artifact locations and optional code signing — are in [`docs/CI-CD.md`](`docs/CI-CD.md`).
 
 ## Troubleshooting
 

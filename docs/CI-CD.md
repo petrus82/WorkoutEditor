@@ -1,0 +1,153 @@
+# CI/CD
+
+This document describes the GitHub Actions pipeline in `.github/workflows/ci.yml`,
+the packaging configuration in `cmake/packaging.cmake` and the CI-only Garmin FIT
+SDK build helper in `.github/ci/garminfit/`.
+
+## Workflow architecture
+
+A single workflow (`ci.yml`) serves all triggers; there is no duplicated job
+logic between flows:
+
+| Trigger | Behavior |
+| --- | --- |
+| Pull request | Build Linux + Windows, run tests, upload workflow artifacts. Nothing is published. |
+| Push to `master`/`main` | Same as pull request; distributable artifacts are attached to the workflow run. |
+| Tag `v*` (e.g. `v0.0.2`) | Build + test both platforms, generate the Windows MSI and the Linux tarball, then publish a GitHub Release with the packages attached. |
+| `workflow_dispatch` | Manual run; behaves like a push. A release is published only when dispatched on a `v*` tag. |
+
+Jobs:
+
+- **`linux`** — `ubuntu-26.04`, clang, CMake 4.5.2, Ninja, Qt 6.8.3 (via
+  `jurplel/install-qt-action`), GarminFit built from the official Garmin SDK
+  source, Release build, `ctest`, install-tree verification (`ldd`), CPack TGZ.
+- **`windows`** — `windows-2025`, MSVC + Ninja, Qt 6.8.3 (`win64_msvc2022_64`),
+  GarminFit built from source, Release build, `ctest`, WiX v3 MSI via CPack plus
+  a portable ZIP, MSI silent install/uninstall verification.
+- **`release`** — only for `v*` tags, needs both build jobs, publishes the GitHub
+  Release (MSI + tarball + SHA-256 sidecars). Tags containing `-` (e.g.
+  `v0.1.0-rc1`) are published as pre-releases.
+
+Security posture:
+
+- The workflow runs with a read-only `contents` token; only the `release` job
+  escalates to `contents: write`, and it runs exclusively for `v*` tags, which
+  only users with write access can create.
+- Pull-request builds publish nothing and use no secrets, so code from forks
+  cannot reach privileged credentials.
+- Actions are pinned to commit SHAs (the version is in a trailing comment).
+- No credentials or certificates are stored in the repository (see code
+  signing below).
+
+## Pinned toolchain and why
+
+| Component | Pin | Reason |
+| --- | --- | --- |
+| CMake | 4.5.2 (Kitware release download) | `import std` went official in CMake 4.5; matches the local development setup. WorkoutLib requires CMake ≥ 4.4. |
+| Ubuntu | 26.04 | `import std` with libstdc++ requires a working `libstdc++.modules.json`; Ubuntu releases before 26.04 ship a broken one (Ubuntu bug 2141579). Do not downgrade the runner. |
+| Compiler (Linux) | clang (Ubuntu 26.04 default: LLVM 21) | CMake requires clang ≥ 19.1 with libstdc++ for `import std`. |
+| Compiler (Windows) | MSVC (windows-2025 image) | CMake requires MSVC toolset ≥ 14.36 (VS 17.6+) for `import std`. Since June 2026 the `windows-2025` label points to the Visual Studio 2026 image (toolset 14.5x), which satisfies the requirement; `windows-2022` (VS 2022, toolset 14.4x) remains a valid fallback. |
+| Generator | Ninja (≥ 1.11) | The only generator family CMake supports for `import std`. |
+| Qt | 6.8.3 LTS | The project calls `qt_standard_project_setup()`, which Qt < 6.5 does not provide. 6.8 is the current LTS. |
+| Garmin FIT SDK | `garmin/fit-cpp-sdk` tag `21.195.0` | The version the local development setup uses; workoutlib's `fit_profile.cppm` is generated from this SDK's `fit_profile.hpp`. |
+| WiX | v3.14 binaries (`wix314rtm`) | CPack's WIX generator drives the v3 tools `candle`/`light`; the default template already provides `MajorUpgrade` handling. |
+
+## Required dependencies
+
+### CI runners (installed by the workflow)
+
+- Linux: `clang`, `ninja-build`, `libmd-dev` (apt), CMake 4.5.2, Qt 6.8.3
+  (action, with its runtime dependencies via `install-deps`).
+- Windows: MSVC + Ninja (preinstalled), CMake 4.5.2, WiX v3 binaries, Qt 6.8.3
+  (action).
+
+### Application runtime (end users)
+
+- **Windows MSI**: self-contained — the executable ships with the Qt DLLs,
+  plugins, `workoutlib.dll` and `GarminFit.dll` (deployed by `windeployqt`
+  during install). The Microsoft VC++ 2015+ redistributable may still be
+  required on machines without it.
+- **Linux tarball**: not self-contained. The target machine needs a Qt6
+  runtime (Core/Gui/Widgets) and `libmd` (e.g. `qt6-base` and `libmd0` on
+  Debian/Ubuntu, `qt6-base` and `libmd` on Arch). The bundled `libworkoutlib.so`
+  and `libGarminFit.so` are found via install RPATHs.
+
+## How to trigger builds
+
+- Open or update a pull request, or push to `master`/`main`: both platform jobs
+  run automatically.
+- Run the workflow manually via *Actions → CI → Run workflow* (`workflow_dispatch`).
+- Build logs are preserved as step logs; packages are attached to the run as
+  workflow artifacts (*Summary → Artifacts*).
+
+## How to create a version tag
+
+```bash
+git tag v0.0.2
+git push origin v0.0.2
+```
+
+The tag must match `v*`. The package version is derived from the tag
+(`v0.0.2` → `0.0.2`); non-tag builds use the `project()` version from
+`CMakeLists.txt` (currently `0.0.1`).
+
+## How GitHub Releases are generated
+
+On a `v*` tag, the `release` job downloads the artifacts of both build jobs and
+creates a GitHub Release for the tag with:
+
+- `workouteditor-<version>-Windows.msi` (+ `.sha256`)
+- `workouteditor-<version>-Linux.tar.gz` (+ `.sha256`)
+
+Release notes are generated automatically. Tags containing `-` become
+pre-releases. Nothing is published for pull requests or branch pushes.
+
+## Where build artifacts can be downloaded
+
+- **Workflow runs** (PRs, pushes, manual runs): the run's *Summary* page lists
+  the `workouteditor-linux-x86_64` and `workouteditor-windows-x64` artifacts.
+- **Releases**: `https://github.com/petrus82/WorkoutEditor/releases` for `v*`
+  tags.
+
+## How to configure optional Windows code signing
+
+Signing is intentionally not wired up yet; the pipeline keeps secrets out of
+the repository. To add it later:
+
+1. Store the signing certificate and its password as repository secrets
+   (e.g. `WINDOWS_SIGNING_CERT_BASE64`, `WINDOWS_SIGNING_CERT_PASSWORD`) —
+   never commit the certificate or key.
+2. In the `windows` job, decode the certificate before packaging and sign the
+   binaries (e.g. with `signtool sign /fd SHA256 /tr <timestamp URL> /td SHA256`)
+   on the staging tree and/or after `cpack` produces the MSI.
+3. Keep the signing step inside the tag/packaging path so unsigned pull-request
+   artifacts are never published.
+
+Because the MSI is signed after the WiX build, sign the MSI itself (and ideally
+the DLLs inside it before packaging) — verify the signature after the silent
+install step.
+
+## Known limitations and prerequisites
+
+- **`import std` runner constraint**: the Linux job must run on Ubuntu ≥ 26.04
+  (broken `libstdc++.modules.json` before that). The workflow pins
+  `ubuntu-26.04`; if GitHub retires the label, switch to a newer LTS image with
+  the same property, not to `ubuntu-24.04`.
+- **Qt version coupling on Linux**: the tarball is built against Qt 6.8.3; a
+  target machine with an older Qt6 may miss symbols. A self-contained
+  AppImage/Flatpak could remove this requirement (future work).
+- **No DEB/RPM packages**: CPack DEB would tie the package to the distro's Qt
+  version, which mismatches the CI Qt; the tarball is the supported Linux
+  distribution format.
+- **Windows code signing**: not configured (see above); unsigned installers may
+  trigger SmartScreen warnings.
+- **The GarminFit SDK is built from source in CI** (official
+  `garmin/fit-cpp-sdk` repository, pinned tag). The Garmin FIT SDK license
+  applies to its use and redistribution; the bundled `GarminFit.dll`/
+  `libGarminFit.so` in the artifacts are covered by it.
+- **Coverage/sanitizers are not run in CI** — they are local development aids
+  (`ninja coverage_target`, `ENABLE_SANITIZERS`); CI focuses on the Release
+  build, tests and packaging.
+- **The Windows MSI was not executable-verified locally** (Linux-only dev
+  machine); the workflow verifies it by silent install/uninstall on the runner
+  and checks the deployed file inventory.

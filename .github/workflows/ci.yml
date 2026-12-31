@@ -1,0 +1,381 @@
+# CI/CD pipeline for WorkoutEditor.
+#
+# Triggers:
+#   pull_request      - build Linux + Windows, run tests, upload artifacts.
+#   push to master    - same as pull_request (distributable artifacts are
+#                       uploaded to the workflow run, nothing is published).
+#   tags v*           - build both platforms, run tests, generate the Windows
+#                       MSI and the Linux tarball, publish a GitHub Release
+#                       with the packages attached.
+#   workflow_dispatch - manual runs; behaves like a push (release only when
+#                       dispatched on a v* tag).
+#
+# Toolchain pins (all verified against the CMake 4.5 import std support
+# matrix, cmake-cxxmodules(7)):
+#   - CMake 4.5.2 (official import std support; matches local development).
+#   - Ubuntu 26.04: clang 21 + libstdc++ from GCC 15. Ubuntu releases before
+#     26.04 ship a broken libstdc++.modules.json (Ubuntu bug 2141579), so
+#     import std cannot work there - do not downgrade this runner.
+#   - Windows: MSVC (toolset >= 14.36) with the Ninja generator.
+#   - Qt 6.8.3 LTS via jurplel/install-qt-action on both platforms (the
+#     project needs qt_standard_project_setup(), which Qt < 6.5 lacks).
+#   - Garmin FIT SDK: garmin/fit-cpp-sdk pinned to tag 21.195.0, the version
+#     the local setup uses (workoutlib's fit_profile.cppm is generated from
+#     it). Built as a shared library by .github/ci/garminfit.
+#
+# Security:
+#   - Least privilege: read-only contents token everywhere; the release job
+#     is the only one with write access and runs exclusively for v* tags,
+#     which only repository writers can create.
+#   - Pull-request builds never publish anything and use no secrets, so
+#     untrusted fork code cannot reach privileged credentials.
+#   - Actions are pinned to commit SHAs (version in the trailing comment).
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master, main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  QT_VERSION: "6.8.3"
+  CMAKE_VERSION: "4.5.2"
+  FIT_SDK_REPO: "garmin/fit-cpp-sdk"
+  FIT_SDK_TAG: "21.195.0"
+
+jobs:
+  linux:
+    name: Linux (Ubuntu 26.04, clang)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Install CMake ${{ env.CMAKE_VERSION }}
+        run: |
+          wget -q "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz"
+          sudo tar -xzf "cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" -C /opt
+          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          # clang: the Ubuntu 26.04 image carries LLVM 21; the metapackage
+          # guarantees /usr/bin/clang. g++: clang++ -stdlib=libstdc++ compiles
+          # against the GCC libstdc++ headers, and the working
+          # libstdc++.modules.json (needed for import std) ships with
+          # libstdc++-dev, which g++ pulls in. libmd-dev provides libmd.so,
+          # which workoutlib links. ninja is preinstalled on the runners;
+          # installing it keeps the job self-contained.
+          sudo apt-get install -y clang g++ ninja-build libmd-dev
+
+      - name: Install Qt ${{ env.QT_VERSION }}
+        id: install-qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          arch: gcc_64
+          # Installs the system libraries the downloaded Qt needs at runtime;
+          # the headless test run (offscreen platform) depends on them.
+          install-deps: true
+          cache: true
+          set-env: false
+
+      - name: Clone Garmin FIT C++ SDK ${{ env.FIT_SDK_TAG }}
+        run: |
+          git clone --depth 1 --branch "${FIT_SDK_TAG}" \
+            "https://github.com/${FIT_SDK_REPO}" "${RUNNER_TEMP}/fit-cpp-sdk"
+
+      - name: Build and install GarminFit (CI helper project)
+        run: |
+          cmake -S .github/ci/garminfit -B "${RUNNER_TEMP}/garminfit-build" \
+            -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DFIT_SDK_SOURCE="${RUNNER_TEMP}/fit-cpp-sdk" \
+            -DCMAKE_INSTALL_PREFIX="${RUNNER_TEMP}/garminfit-prefix"
+          cmake --build "${RUNNER_TEMP}/garminfit-build"
+          cmake --install "${RUNNER_TEMP}/garminfit-build"
+
+      - name: Determine package version
+        id: package-version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configure (Release)
+        run: |
+          # workoutlib locates libmd via find_library; pass the discovered
+          # path explicitly so the multiarch location is found reliably.
+          libmd_so="$(find /usr/lib -name libmd.so -print -quit)"
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_PREFIX_PATH="${{ steps.install-qt.outputs.qt-root-dir }};${RUNNER_TEMP}/garminfit-prefix" \
+            -Dlibmd_LIBRARY="${libmd_so}" \
+            -DBUNDLE_RUNTIME_DEPENDENCIES=ON \
+            -DCPACK_PACKAGE_VERSION="${{ steps.package-version.outputs.version }}"
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Run tests
+        env:
+          QT_PLUGIN_PATH: ${{ steps.install-qt.outputs.qt-root-dir }}/plugins
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Install to staging tree
+        run: cmake --install build --prefix "${RUNNER_TEMP}/staging"
+
+      - name: Verify distributable tree
+        run: |
+          # The tarball expects a Qt6 runtime on the target machine; point the
+          # loader at the CI Qt install to emulate that, and fail on any other
+          # unresolved dependency (broken RPATHs, missing GarminFit/workoutlib).
+          qt_lib="${{ steps.install-qt.outputs.qt-root-dir }}/lib"
+          for target in \
+            "${RUNNER_TEMP}/staging/bin/workouteditor" \
+            "${RUNNER_TEMP}/staging/lib/workoutlib/libworkoutlib.so"; do
+            missing="$(LD_LIBRARY_PATH="$qt_lib" ldd "$target" | grep 'not found' || true)"
+            if [[ -n "$missing" ]]; then
+              echo "::error::Unresolved libraries for $target:"
+              echo "$missing"
+              exit 1
+            fi
+          done
+
+      - name: Package (CPack TGZ)
+        working-directory: build
+        run: |
+          cpack -G TGZ
+          package="$(ls workouteditor-*.tar.gz)"
+          sha256sum "$package" > "$package.sha256"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: workouteditor-linux-x86_64
+          path: |
+            build/workouteditor-*.tar.gz
+            build/workouteditor-*.tar.gz.sha256
+          if-no-files-found: error
+
+  windows:
+    name: Windows (MSVC + Ninja)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Install CMake ${{ env.CMAKE_VERSION }}
+        run: |
+          $zip = "cmake-$env:CMAKE_VERSION-windows-x86_64.zip"
+          Invoke-WebRequest -Uri "https://github.com/Kitware/CMake/releases/download/v$env:CMAKE_VERSION/$zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath C:\
+          "C:\cmake-$env:CMAKE_VERSION-windows-x86_64\bin" |
+            Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Install WiX Toolset v3 (MSI packaging)
+        run: |
+          # CPack's WIX generator (version 3) drives candle/light. The official
+          # v3 binaries zip is flat: candle.exe, light.exe and
+          # WixUIExtension.dll all land in the extraction root. CPack locates
+          # the tools via PATH (verified: find_program falls back to the system
+          # PATH), and light resolves the UI extension DLL from its own
+          # directory - both are covered by putting the extraction root on PATH.
+          Invoke-WebRequest -Uri "https://github.com/wixtoolset/wix3/releases/download/wix314rtm/wix314-binaries.zip" -OutFile wix314-binaries.zip
+          Expand-Archive wix314-binaries.zip -DestinationPath C:\wix
+          $candle = Get-ChildItem -Path C:\wix -Recurse -Filter candle.exe | Select-Object -First 1
+          if (-not $candle) { throw "candle.exe not found in wix314-binaries.zip" }
+          Split-Path $candle.FullName | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Install Qt ${{ env.QT_VERSION }}
+        id: install-qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+          set-env: false
+
+      - name: Clone Garmin FIT C++ SDK ${{ env.FIT_SDK_TAG }}
+        run: |
+          git clone --depth 1 --branch $env:FIT_SDK_TAG "https://github.com/$env:FIT_SDK_REPO" "$env:RUNNER_TEMP\fit-cpp-sdk"
+
+      - name: Build and install GarminFit (CI helper project)
+        run: |
+          cmake -S .github/ci/garminfit -B "$env:RUNNER_TEMP\garminfit-build" `
+            -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DFIT_SDK_SOURCE="$env:RUNNER_TEMP\fit-cpp-sdk" `
+            -DCMAKE_INSTALL_PREFIX="$env:RUNNER_TEMP\garminfit-prefix"
+          cmake --build "$env:RUNNER_TEMP\garminfit-build"
+          cmake --install "$env:RUNNER_TEMP\garminfit-build"
+
+      - name: Determine package version
+        id: package-version
+        run: |
+          if ($env:GITHUB_REF -like "refs/tags/v*") {
+            "version=$($env:GITHUB_REF_NAME.Substring(1))" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          } else {
+            "version=" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          }
+
+      - name: Configure (Release)
+        run: |
+          $cmakeArgs = @(
+            "-B", "build",
+            "-G", "Ninja",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }};$env:RUNNER_TEMP\garminfit-prefix",
+            "-DBUNDLE_RUNTIME_DEPENDENCIES=ON",
+            "-DCPACK_PACKAGE_VERSION=${{ steps.package-version.outputs.version }}"
+          )
+          cmake @cmakeArgs
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Run tests
+        env:
+          QT_ROOT_DIR: ${{ steps.install-qt.outputs.qt-root-dir }}
+        run: |
+          # The test binary links the Qt DLLs from the installer layout; put
+          # Qt's bin on PATH and point the plugin loader at the plugins dir
+          # (the tests run with -platform offscreen, no display needed).
+          $env:Path = "$env:QT_ROOT_DIR\bin;$env:Path"
+          $env:QT_PLUGIN_PATH = "$env:QT_ROOT_DIR\plugins"
+          ctest --test-dir build --output-on-failure
+
+      - name: Install to staging tree (runs windeployqt)
+        run: cmake --install build --prefix "$env:RUNNER_TEMP\staging"
+
+      - name: Verify distributable tree
+        run: |
+          $binDir = Join-Path $env:RUNNER_TEMP "staging\bin"
+          foreach ($required in @(
+            "workouteditor.exe",
+            "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll",
+            "workoutlib.dll", "GarminFit.dll",
+            "platforms\qwindows.dll")) {
+            if (-not (Test-Path (Join-Path $binDir $required))) {
+              throw "Missing in staging tree: $required"
+            }
+          }
+
+      - name: Package (CPack WIX MSI + ZIP)
+        run: |
+          Push-Location build
+          try {
+            cpack -G "WIX;ZIP"
+            $msi = Get-ChildItem -Filter "workouteditor-*.msi" | Select-Object -First 1
+            if (-not $msi) { throw "No MSI was generated" }
+            $hash = (Get-FileHash $msi.FullName -Algorithm SHA256).Hash.ToLower()
+            "$hash  $($msi.Name)" | Out-File -FilePath "$($msi.FullName).sha256" -Encoding ascii
+          } finally {
+            Pop-Location
+          }
+
+      - name: Verify MSI (silent install and uninstall)
+        run: |
+          $msi = Get-ChildItem build -Filter "workouteditor-*.msi" | Select-Object -First 1
+          if (-not $msi) { throw "MSI not found" }
+          $installLog = Join-Path $env:RUNNER_TEMP "msi-install.log"
+          $proc = Start-Process msiexec -Wait -PassThru -ArgumentList @(
+            "/i", "`"$($msi.FullName)`"", "/qn", "/L*v", "`"$installLog`"")
+          if ($proc.ExitCode -ne 0) {
+            if (Test-Path $installLog) { Get-Content $installLog -Tail 40 }
+            throw "msiexec install failed with exit code $($proc.ExitCode)"
+          }
+          $exe = Get-ChildItem "C:\Program Files" -Recurse -Filter "workouteditor.exe" `
+                    -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "workouteditor.exe not found under Program Files after install" }
+          foreach ($required in @(
+            "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll",
+            "workoutlib.dll", "GarminFit.dll",
+            "platforms\qwindows.dll")) {
+            if (-not (Test-Path (Join-Path $exe.DirectoryName $required))) {
+              throw "Installed application is missing $required"
+            }
+          }
+          $uninstallLog = Join-Path $env:RUNNER_TEMP "msi-uninstall.log"
+          $proc = Start-Process msiexec -Wait -PassThru -ArgumentList @(
+            "/x", "`"$($msi.FullName)`"", "/qn", "/L*v", "`"$uninstallLog`"")
+          if ($proc.ExitCode -ne 0) {
+            if (Test-Path $uninstallLog) { Get-Content $uninstallLog -Tail 40 }
+            throw "msiexec uninstall failed with exit code $($proc.ExitCode)"
+          }
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: workouteditor-windows-x64
+          path: |
+            build/workouteditor-*.msi
+            build/workouteditor-*.msi.sha256
+            build/workouteditor-*.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: workouteditor-linux-x86_64
+          path: dist/linux
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: workouteditor-windows-x64
+          path: dist/windows
+
+      - name: Publish release
+        uses: softprops/action-gh-release@9f4e577e47828b3cac2364788467c2c2707c8762 # v3.1.1
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
+          files: |
+            dist/windows/workouteditor-*.msi
+            dist/windows/workouteditor-*.msi.sha256
+            dist/linux/workouteditor-*.tar.gz
+            dist/linux/workouteditor-*.tar.gz.sha256

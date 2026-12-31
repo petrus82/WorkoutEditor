@@ -241,3 +241,8 @@ if(NOT ENABLE_SANITIZERS)
 endif()
 
 endif()
+
+# Packaging and distribution (CPack, runtime bundling, install RPATHs).
+# See cmake/packaging.cmake; the plain developer build is unaffected unless
+# BUNDLE_RUNTIME_DEPENDENCIES is enabled.
+include(packaging)
