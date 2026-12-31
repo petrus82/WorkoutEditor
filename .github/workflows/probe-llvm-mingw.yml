@@ -1,18 +1,22 @@
-# Temporary diagnostic probe (dispatch-only). The LLVM-MinGW Windows build now
-# compiles and links workoutlib.dll, but workouteditor.exe fails with undefined
-# references to two std-crossing Qt exports:
-#   QString::toStdString[abi:cxx11]() const
-#   QMetaType::registerConverterFunction(std::function<...> const&, QMetaType, QMetaType)
-# Pure-Qt symbols all resolve, so the Qt import library is present but these two
-# are missing or mangled differently. This probe determines why:
+# Temporary diagnostic probe (dispatch-only).
+#
+# Finding from the previous round: Qt's win64_llvm_mingw package is built with
+# libc++ - its std-crossing exports use std::__1 (e.g. registerConverterFunction
+# takes std::__1::function) and QString::toStdString is untagged, while our
+# libstdc++ build references the B5cxx11-tagged symbol. A no-modules minimal
+# test confirmed the mismatch is the package ABI, not the Qt module adapter.
+# win64_llvm_mingw therefore cannot link against a libstdc++ build (which
+# `import std` requires), so that arch is dead.
+#
+# This round tests the sibling arch `win64_mingw` - the classic GCC-built Qt
+# MinGW package, which is libstdc++ ABI. If its std-crossing exports are tagged
+# (B5cxx11) / libstdc++-mangled (std::function, not std::__1), our clang +
+# libstdc++ build links against it and `import std` keeps working (it depends on
+# our compiler + MSYS2's libstdc++ manifest, not on Qt's build).
 #   1. Dump libQt6Core.a / Qt6Core.dll exports for the two symbols.
-#      - tagged B5cxx11 / std::function present  -> package matches libstdc++;
-#        the failure is module/QtAdapter-specific.
-#      - untagged (old ABI) or std::__1 (libc++) -> the win64_llvm_mingw Qt
-#        binaries are ABI-incompatible with libstdc++ and the path is dead.
-#   2. Minimal no-modules link test (plain #include <QtCore/QString> +
-#      toStdString) with our libstdc++ toolchain, to separate a package
-#      mismatch (test fails too) from a modules issue (test links).
+#   2. List Qt's bin/ for the MinGW runtime DLLs (packaging info).
+#   3. Minimal no-modules link test (plain #include <QtCore/QString> +
+#      toStdString) with our libstdc++ toolchain.
 # Delete this file once the diagnosis is acted on.
 
 name: probe-llvm-mingw
@@ -25,7 +29,7 @@ permissions:
 
 jobs:
   probe:
-    name: Qt llvm-mingw std-crossing export diagnostic
+    name: Qt win64_mingw (GCC/libstdc++) ABI diagnostic
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -47,14 +51,14 @@ jobs:
           echo "C:/msys64/ucrt64/bin" >> "$GITHUB_PATH"
           /c/msys64/ucrt64/bin/clang++.exe --version | head -1
 
-      - name: Install Qt 6.12.1 (win64_llvm_mingw)
+      - name: Install Qt 6.12.1 (win64_mingw, GCC-built)
         id: install-qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: 6.12.1
           host: windows
           target: desktop
-          arch: win64_llvm_mingw
+          arch: win64_mingw
           aqtsource: "aqtinstall @ git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4"
           cache: true
           set-env: false
@@ -66,18 +70,17 @@ jobs:
           core_a="$qt/lib/libQt6Core.a"
           core_dll="$qt/bin/Qt6Core.dll"
           echo "Qt root: $qt"
-          ls -la "$qt/lib/" | grep -iE "core" || true
           echo ""
           echo "=== libQt6Core.a: toStdString (raw mangled) ==="
-          "$objdump" -t "$core_a" 2>/dev/null | grep -i "toStdString" | head -20 || echo "(none)"
+          "$objdump" -t "$core_a" 2>/dev/null | grep -i "7QString11toStdString" | head -10 || echo "(none)"
           echo "=== libQt6Core.a: registerConverterFunction (raw mangled) ==="
-          "$objdump" -t "$core_a" 2>/dev/null | grep -i "registerConverterFunction" | head -20 || echo "(none)"
+          "$objdump" -t "$core_a" 2>/dev/null | grep -i "registerConverterFunction" | head -10 || echo "(none)"
           echo "=== libQt6Core.a: same, demangled ==="
-          "$objdump" -t -C "$core_a" 2>/dev/null | grep -iE "toStdString|registerConverterFunction" | head -20 || echo "(none)"
-          echo "=== sample pure-Qt symbol present? (QString::length) ==="
-          "$objdump" -t "$core_a" 2>/dev/null | grep -i "7QString6lengthEv" | head -5 || echo "(none)"
+          "$objdump" -t -C "$core_a" 2>/dev/null | grep -iE "toStdString|registerConverterFunction" | head -10 || echo "(none)"
           echo "=== Qt6Core.dll export table (grep) ==="
-          "$objdump" -p "$core_dll" 2>/dev/null | grep -iE "toStdString|registerConverterFunction" | head -20 || echo "(none)"
+          "$objdump" -p "$core_dll" 2>/dev/null | grep -iE "toStdString|registerConverterFunction" | head -10 || echo "(none)"
+          echo "=== Qt bin/ MinGW runtime DLLs (packaging info) ==="
+          ls "$qt/bin/" | grep -iE "libstdc|libgcc|winpthread|ssl|crypto" || echo "(none found)"
 
       - name: Minimal toStdString link test (libstdc++, no modules)
         run: |
@@ -103,7 +106,7 @@ jobs:
           rc=$?
           echo "LINK_RC=$rc"
           if [ $rc -eq 0 ]; then
-            echo "RESULT: LINK OK - libstdc++ matches the Qt package; failure is module/QtAdapter-specific"
+            echo "RESULT: LINK OK - win64_mingw is libstdc++-ABI compatible; viable Windows path"
           else
-            echo "RESULT: LINK FAILED - the win64_llvm_mingw Qt exports do not match libstdc++ (ABI/libc++ mismatch)"
+            echo "RESULT: LINK FAILED - win64_mingw exports do not match libstdc++ either"
           fi
