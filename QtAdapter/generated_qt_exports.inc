@@ -2317,7 +2317,6 @@ using ::qbswapFloatHelper;
 using ::qbswap_helper;
 using ::qfloat16;
 using ::qgetenv;
-using ::qint128;
 using ::qint16;
 using ::qint16_be;
 using ::qint16_le;
@@ -2366,8 +2365,6 @@ using ::qt_ptr_swap;
 using ::qt_qFindChild_helper;
 using ::qt_qFindChildren_helper;
 using ::qt_sine_table;
-using ::qt_version_tag_use;
-using ::quint128;
 using ::quint16;
 using ::quint16_be;
 using ::quint16_le;
@@ -2412,12 +2409,7 @@ using ::uint;
 using ::ulong;
 using ::ushort;
 
-using ::Display;
-using ::EGLConfig;
-using ::EGLContext;
-using ::EGLDisplay;
 using ::ExtendedInformation;
-using ::GLXContext;
 using ::QAbstractFileIconProvider;
 using ::QAbstractTextDocumentLayout;
 using ::QAbstractUndoItem;
@@ -2699,11 +2691,6 @@ using ::QMoveEvent;
 using ::QMovie;
 using ::QMutableEventPoint;
 using ::QNativeGestureEvent;
-namespace QNativeInterface { using ::QNativeInterface::QEGLContext; }
-namespace QNativeInterface { using ::QNativeInterface::QGLXContext; }
-namespace QNativeInterface { using ::QNativeInterface::QWaylandApplication; }
-namespace QNativeInterface { using ::QNativeInterface::QWaylandScreen; }
-namespace QNativeInterface { using ::QNativeInterface::QX11Application; }
 using ::QOffscreenSurface;
 using ::QOpenGLContext;
 using ::QOpenGLContextGroup;
@@ -2821,8 +2808,6 @@ namespace Qt { using ::Qt::convertFromPlainText; }
 namespace Qt { using ::Qt::mightBeRichText; }
 using ::RGB_MASK;
 using ::WId;
-using ::_XDisplay;
-using ::__GLXcontextRec;
 using ::operator&;
 using ::operator*;
 using ::operator+;
@@ -2880,15 +2865,6 @@ using ::qt_inv_premul_factor;
 using ::swap;
 using ::tst_QEvent;
 using ::tst_QMatrixNxN;
-using ::wl_compositor;
-using ::wl_display;
-using ::wl_keyboard;
-using ::wl_output;
-using ::wl_pointer;
-using ::wl_seat;
-using ::wl_touch;
-using ::xcb_connection_t;
-using ::xkb_context;
 
 using ::QAbstractButton;
 using ::QAbstractGraphicsShapeItem;

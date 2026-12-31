@@ -19,7 +19,9 @@
 #   - Qt 6.12.1 via jurplel/install-qt-action on both platforms. The version
 #     matches the local development setup and the vendored
 #     QtAdapter/generated_qt_exports.inc, which is generated against that Qt
-#     (the project needs qt_standard_project_setup(), which Qt < 6.5 lacks).
+#     and is platform-neutral (QtAdapter's platform_agnostic.h drops the
+#     platform-specific declarations), so both jobs use the same committed
+#     list. The project needs qt_standard_project_setup(), which Qt < 6.5 lacks.
 #   - Garmin FIT SDK: garmin/fit-cpp-sdk pinned to tag 21.195.0, the version
 #     the local setup uses (workoutlib's fit_profile.cppm is generated from
 #     it). Built by .github/ci/garminfit (shared on Linux, static on Windows
