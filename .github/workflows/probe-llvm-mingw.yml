@@ -57,8 +57,10 @@ jobs:
           namespace
           {
           // UTF-8 sample with multi-byte characters: "Müller - Straße [üöä]"
+          // (the \x9f escape must not abut the 'e' of "Straße" - it is a hex
+          // digit, so the literal is split there).
           constexpr const char *utf8Sample{
-              "M\xc3\xbcller - Stra\xc3\x9fe [\xc3\xbc\xc3\xb6\xc3\xa4]"};
+              "M\xc3\xbcller - Stra\xc3\x9f" "e [\xc3\xbc\xc3\xb6\xc3\xa4]"};
 
           constexpr bool isUtf8LeadByte (char byte)
           {
