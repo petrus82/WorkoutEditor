@@ -209,7 +209,8 @@ jobs:
           # provides libstdc++ including the import std module manifest
           # (libstdc++.modules.json) and bits/std.cc that CMake's import std
           # support needs; clang provides clang++; ninja the generator.
-          # UCRT64 matches Qt's win64_llvm_mingw ABI (MinGW-w64 + UCRT).
+          # UCRT64 is the MinGW-w64 + UCRT dialect Qt's win64_mingw package
+          # targets, and its libstdc++ provides the import std module manifest.
           # pacman runs under MSYS2's bash. Verified with GCC libstdc++ 16.2
           # + Clang 23 on the windows-2025 runner.
           /c/msys64/usr/bin/bash.exe -lc '
@@ -250,12 +251,15 @@ jobs:
           version: ${{ env.QT_VERSION }}
           host: windows
           target: desktop
-          # win64_llvm_mingw: Qt built for MinGW-w64 + UCRT - the same ABI the
-          # MSYS2 UCRT64 clang toolchain produces (the dropped MSVC build used
-          # win64_msvc2022_64; see the toolchain note in the header).
-          arch: win64_llvm_mingw
+          # win64_mingw: GCC-built Qt for MinGW-w64 + UCRT with the libstdc++
+          # ABI (B5cxx11-tagged std::string, plain std::function), so its
+          # std-crossing exports link against our clang + libstdc++ build.
+          # win64_llvm_mingw is built with libc++ (std::__1 mangling) and its
+          # std-crossing exports cannot link - verified by probe. The dropped
+          # MSVC build used win64_msvc2022_64; see the header toolchain note.
+          arch: win64_mingw
           # Qt >= 6.11 changed the Windows repository layout to per-architecture
-          # folders (qt6_6121/qt6_6121_llvm_mingw/), which the released aqt 3.3.0
+          # folders (qt6_6121/qt6_6121_mingw/), which the released aqt 3.3.0
           # cannot resolve (it looks for the old nested qt6_6121/qt6_6121/). The
           # fix is merged in aqtinstall master but unreleased; source aqt from a
           # pinned commit (PEP 508) so the action pip-installs it. Linux keeps the
