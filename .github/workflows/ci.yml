@@ -330,11 +330,12 @@ jobs:
           $compilerBin = Split-Path -Parent (Get-Command clang++.exe -ErrorAction Stop).Source
           $env:Path = "$compilerBin;$env:Path"
           # Evidence for loader decisions: which libstdc++-6.dll wins.
-          $libstdc++Dir = ($env:Path -split ';' |
+          # (Variable names cannot contain '+', hence libstdcxxDir.)
+          $libstdcxxDir = ($env:Path -split ';' |
             Where-Object { $_ -and (Test-Path (Join-Path $_ "libstdc++-6.dll")) } |
             Select-Object -First 1)
-          if ($libstdc++Dir) {
-            $libstdcxxDll = Join-Path $libstdc++Dir "libstdc++-6.dll"
+          if ($libstdcxxDir) {
+            $libstdcxxDll = Join-Path $libstdcxxDir "libstdc++-6.dll"
             Write-Host "libstdc++-6.dll resolves to $libstdcxxDll (version $((Get-Item $libstdcxxDll).VersionInfo.FileVersion))"
           }
           # Windows resolves workoutlib.dll (a shared library built in a
