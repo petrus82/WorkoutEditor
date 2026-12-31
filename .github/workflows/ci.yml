@@ -298,7 +298,12 @@ jobs:
           cmake @cmakeArgs
 
       - name: Build
-        run: cmake --build build
+        run: |
+          # Compiling invokes cl; the dev shell (INCLUDE/LIB/PATH) must be
+          # loaded here too - each step is a fresh shell, so the environment
+          # set during Configure does not carry over.
+          . .\vsdev.ps1
+          cmake --build build
 
       - name: Run tests
         env:
@@ -309,6 +314,11 @@ jobs:
           # (the tests run with -platform offscreen, no display needed).
           $env:Path = "$env:QT_ROOT_DIR\bin;$env:Path"
           $env:QT_PLUGIN_PATH = "$env:QT_ROOT_DIR\plugins"
+          # Windows resolves workoutlib.dll (a shared library built in a
+          # subdirectory) via PATH - there is no RPATH - so add the directory
+          # that contains it; the test executable would otherwise not start.
+          $workoutlibDir = (Get-ChildItem build -Recurse -Filter "workoutlib.dll" -ErrorAction SilentlyContinue | Select-Object -First 1).DirectoryName
+          if ($workoutlibDir) { $env:Path = "$workoutlibDir;$env:Path" }
           ctest --test-dir build --output-on-failure
 
       - name: Install to staging tree (runs windeployqt)
