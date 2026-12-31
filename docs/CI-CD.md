@@ -23,9 +23,10 @@ Jobs:
   `jurplel/install-qt-action`), GarminFit built from the official Garmin SDK
   source (shared library), Release build, `ctest`, install-tree verification
   (`ldd`), CPack TGZ.
-- **`windows`** — `windows-2025`, MSVC + Ninja, Qt 6.12.1 (`win64_msvc2022_64`),
-  GarminFit built from source (static library), Release build, `ctest`, WiX v3
-  MSI via CPack plus a portable ZIP, MSI silent install/uninstall verification.
+- **`windows`** — `windows-2025`, LLVM-MinGW clang (MSYS2 UCRT64 toolchain,
+  installed via pacman) + Ninja, Qt 6.12.1 (`win64_llvm_mingw`), GarminFit
+  built from source (static library), Release build, `ctest`, WiX v3 MSI via
+  CPack plus a portable ZIP, MSI silent install/uninstall verification.
 - **`release`** — only for `v*` tags, needs both build jobs, publishes the GitHub
   Release (MSI + tarball + SHA-256 sidecars). Tags containing `-` (e.g.
   `v0.1.0-rc1`) are published as pre-releases.
@@ -49,7 +50,7 @@ Security posture:
 | CMake | 4.5.2 (Kitware release download) | `import std` went official in CMake 4.5; matches the local development setup. WorkoutLib requires CMake ≥ 4.4. |
 | Ubuntu | 26.04 | `import std` with libstdc++ requires a working `libstdc++.modules.json`; Ubuntu releases before 26.04 ship a broken one (Ubuntu bug 2141579). Do not downgrade the runner. |
 | Compiler (Linux) | clang (Ubuntu 26.04 default: LLVM 21) | CMake requires clang ≥ 19.1 with libstdc++ for `import std`. |
-| Compiler (Windows) | MSVC v143 toolset 14.44 (pinned via `vcvarsall -vcvars_ver`; windows-2025 image) | CMake requires MSVC toolset ≥ 14.36 (VS 17.6+) for `import std`. The `windows-2025` image defaults to the Visual Studio 2026 toolset 14.52, which hits an internal compiler error (C1001) when a translation unit imports the Qt module interface and instantiates `QFlags` templates; the workflow therefore pins the side-by-side v143 toolset 14.44 — which satisfies `import std` and is the toolset Qt's `win64_msvc2022_64` binaries were built with (ABI-natural). LTO is disabled on Windows (`-DENABLE_LTO=OFF`) as an extra precaution. The workflow loads the developer environment explicitly (vswhere + `vcvarsall`) and passes `cl`, because the runner's default shell does not reliably expose the MSVC tools (a first CI run picked GNU 15.2 instead). |
+| Compiler (Windows) | LLVM-MinGW clang from MSYS2 UCRT64 (gcc 16 + clang 23, installed via pacman) | `import std` needs a libstdc++ that ships a working `libstdc++.modules.json`; MSYS2's GCC provides it. MSVC was dropped after both the runner's default 14.52 (VS 2026) toolset and the side-by-side v143 14.44 died with an internal compiler error (C1001, in `function-signature.cpp`) when a translation unit imports the Qt module interface and instantiates `QFlags` templates — see the README's "Windows toolchain" section. Clang targeting MinGW-w64/UCRT matches Qt's `win64_llvm_mingw` ABI; the toolchain file is `cmake/clang-mingw-toolchain.cmake`. |
 | Generator | Ninja (≥ 1.11) | The only generator family CMake supports for `import std`. |
 | Qt | 6.12.1 | The project calls `qt_standard_project_setup()`, which Qt < 6.5 does not provide. 6.12.1 matches the local development setup and the vendored `QtAdapter/generated_qt_exports.inc` (generated against that Qt); keep the two in sync when either is upgraded. Linux packages install under the architecture name `linux_gcc_64` — the Qt repository metadata name since 6.7; the legacy `gcc_64` no longer resolves. |
 | Garmin FIT SDK | `garmin/fit-cpp-sdk` tag `21.195.0` | The version the local development setup uses; workoutlib's `fit_profile.cppm` is generated from this SDK's `fit_profile.hpp`. |
@@ -62,16 +63,19 @@ Security posture:
 - Linux: `clang`, `g++` (libstdc++ headers + `libstdc++.modules.json` for
   `import std`), `ninja-build`, CMake 4.5.2, Qt 6.12.1 (action, with its
   runtime dependencies via `install-deps`).
-- Windows: MSVC + Ninja (preinstalled; the workflow loads the Visual Studio
-  developer shell explicitly), CMake 4.5.2, WiX v3 binaries, Qt 6.12.1 (action).
+- Windows: MSYS2 UCRT64 toolchain — `mingw-w64-ucrt-x86_64-gcc` (libstdc++ +
+  `libstdc++.modules.json` for `import std`), `mingw-w64-ucrt-x86_64-clang`
+  and `mingw-w64-ucrt-x86_64-ninja` — installed via pacman; CMake 4.5.2; WiX
+  v3 binaries; Qt 6.12.1 (`win64_llvm_mingw`, action).
 
 ### Application runtime (end users)
 
 - **Windows MSI**: self-contained — the executable ships with the Qt DLLs and
-  plugins (deployed by `windeployqt` during install) and `workoutlib.dll`.
-  GarminFit is linked statically into `workoutlib.dll`, so no `GarminFit.dll`
-  is shipped. The Microsoft VC++ 2015+ redistributable may still be required on
-  machines without it.
+  plugins (deployed by `windeployqt` during install), `workoutlib.dll` and the
+  MinGW runtime DLLs (`libstdc++-6.dll`, `libgcc_s_seh-1.dll`,
+  `libwinpthread-1.dll`). GarminFit is linked statically into `workoutlib.dll`,
+  so no `GarminFit.dll` is shipped. All shipped binaries are MinGW/UCRT-built,
+  so no Microsoft VC++ redistributable is required.
 - **Linux tarball**: not self-contained. The target machine needs a Qt6
   runtime (Core/Gui/Widgets; e.g. `qt6-base` on Debian/Ubuntu and Arch). The
   bundled `libworkoutlib.so` and `libGarminFit.so` are found via install
@@ -172,12 +176,11 @@ install step.
 - **Coverage/sanitizers are not run in CI** — they are local development aids
   (`ninja coverage_target`, `ENABLE_SANITIZERS`); CI focuses on the Release
   build, tests and packaging.
-- **Local Windows builds**: `cmake --preset "MSVC Debug Build"` requires a
-  Visual Studio developer shell so `cl.exe` is on PATH (MSVC uses no toolchain
-  file). MSVC toolsets before 14.52 have no `/std:c++23` switch, so CMake
-  compiles them with `-std:c++latest` — a C++23 superset (e.g. the CI-pinned
-  14.44); toolsets 14.52+ emit `-std:c++23`. The project requests C++23
-  everywhere through `CMAKE_CXX_STANDARD`.
+- **Local Windows builds**: use the `Clang MinGW Debug Build` preset with an
+  MSYS2 UCRT64 environment (clang++, GCC's libstdc++ and ninja on PATH; see
+  `cmake/clang-mingw-toolchain.cmake` and the README's "Windows toolchain"
+  section). The `MSVC Debug Build` preset remains for reference, but MSVC
+  currently hits the modules ICE described there and cannot build the project.
 - **The Windows MSI was not executable-verified locally** (Linux-only dev
   machine); the workflow verifies it by silent install/uninstall on the runner
   and checks the deployed file inventory.

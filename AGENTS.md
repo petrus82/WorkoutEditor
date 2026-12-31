@@ -33,6 +33,7 @@ Qt6 workout editor in C++23 modules. CMake ≥ 4.0 + Ninja, clang or gcc. One ex
 ## Toolchain quirks
 
 - Clang toolchain (`cmake/clang-toolchain.cmake`) uses `-stdlib=libstdc++` (libc++ has namespace issues with `import std`) and hardcodes the `libstdc++.modules.json` path; the GCC toolchain hardcodes a GCC 16 path. Changing compiler version may require patching those paths.
+- Windows builds use the LLVM-MinGW toolchain (`cmake/clang-mingw-toolchain.cmake`, preset `Clang MinGW Debug Build`): MSYS2 UCRT64 clang++ + GCC's libstdc++ (manifest at `C:/msys64/ucrt64/lib/libstdc++.modules.json`, overridable via `-DCMAKE_CXX_STDLIB_MODULES_JSON`). MSVC is not viable — both runner toolsets hit a modules ICE (C1001) with Qt module imports; see README.md.
 - C++ standard is C++23 (`CMAKE_CXX_STANDARD 23`); `.clangd` uses the `build/` compilation database and forces `-std=c++23`.
 - LTO is only enabled for Release builds.
 - Qt AUTOMOC runs on `.cppm` files; Qt < 6.13 cannot moc module units, so a fresh configure can fail with an AutoMoc error if the installed Qt is too old.

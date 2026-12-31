@@ -52,6 +52,42 @@
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "Debug"
             }
+        },
+        {
+            "name": "Clang MinGW Debug Build",
+            "generator": "Ninja",
+            "warnings": {
+                "experimental": false
+            },
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/clang-mingw-toolchain.cmake",
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "Clang Release Build",
+            "generator": "Ninja",
+            "inherits": "Clang Debug Build",
+            "warnings": {
+                "experimental": false
+            },
+            "binaryDir": "${sourceDir}/build-release",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
+        },
+        {
+            "name": "Clang MinGW Release Build",
+            "generator": "Ninja",
+            "inherits": "Clang MinGW Debug Build",
+            "warnings": {
+                "experimental": false
+            },
+            "binaryDir": "${sourceDir}/build-release",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release"
+            }
         }
     ]
 }

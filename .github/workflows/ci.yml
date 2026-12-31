@@ -15,7 +15,12 @@
 #   - Ubuntu 26.04: clang 21 + libstdc++ from GCC 15. Ubuntu releases before
 #     26.04 ship a broken libstdc++.modules.json (Ubuntu bug 2141579), so
 #     import std cannot work there - do not downgrade this runner.
-#   - Windows: MSVC (toolset >= 14.36) with the Ninja generator.
+#   - Windows: LLVM-MinGW clang (MSYS2 UCRT64 toolchain, installed via pacman)
+#     with the Ninja generator. MSVC was dropped: both the runner's default
+#     14.52 (VS 2026) toolset and the side-by-side v143 14.44 die with an
+#     internal compiler error (C1001) when a translation unit imports the Qt
+#     module interface and instantiates QFlags templates (see README.md and
+#     docs/CI-CD.md).
 #   - Qt 6.12.1 via jurplel/install-qt-action on both platforms. The version
 #     matches the local development setup and the vendored
 #     QtAdapter/generated_qt_exports.inc, which is generated against that Qt
@@ -183,7 +188,7 @@ jobs:
           if-no-files-found: error
 
   windows:
-    name: Windows (MSVC + Ninja)
+    name: Windows (LLVM-MinGW clang + Ninja)
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -196,57 +201,25 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Prepare MSVC developer environment helper
+      - name: Install LLVM-MinGW toolchain (UCRT64) via pacman
+        shell: bash
         run: |
-          # This job must compile with MSVC (import std requires the MSVC
-          # toolset, and the ABI must match the rest of the build), but the
-          # runner's default shell does not reliably expose the MSVC tools.
-          # Locate Visual Studio via vswhere and write a helper that loads its
-          # developer shell (cl.exe plus the INCLUDE/LIB environment); every
-          # step that invokes cmake or the build dot-sources it.
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
-          if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found" }
-          $vsPath = & $vswhere -latest -products * `
-            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
-            -property installationPath
-          if (-not $vsPath) { throw "No Visual Studio installation with the MSVC toolset found" }
-          # Pin the compiler to the side-by-side v143 (14.44) toolset: the
-          # runner's default 14.52 (VS 2026) toolset dies with an internal
-          # compiler error (C1001) when a translation unit imports the Qt
-          # module interface and instantiates QFlags templates. 14.44 is also
-          # the toolset Qt's win64_msvc2022_64 binaries were built with, so it
-          # is the ABI-natural choice. The v143 toolset ships as component
-          # Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64; find its
-          # exact version so vcvarsall loads it explicitly.
-          $toolset = Get-ChildItem (Join-Path $vsPath "VC\Tools\MSVC") -Directory |
-            Where-Object { $_.Name -like "14.44.*" } |
-            Sort-Object Name -Descending |
-            Select-Object -First 1
-          if (-not $toolset) { throw "No 14.44 (v143) toolset under $vsPath" }
-          $vcvarsall = Join-Path $vsPath "VC\Auxiliary\Build\vcvarsall.bat"
-          # Helper body (placeholder-substituted below so it stays literal):
-          # run vcvarsall for the pinned toolset inside cmd, import the
-          # resulting environment into the dot-sourcing session, and verify
-          # that cl.exe really comes from the 14.44 toolset.
-          $vsdevTemplate = @'
-          $envLines = cmd /c '"__VCVARSALL__" amd64 -vcvars_ver=__TOOLSET__ >nul 2>&1 && set'
-          if ($LASTEXITCODE -ne 0) { throw 'vcvarsall.bat failed for the pinned toolset' }
-          foreach ($line in $envLines) {
-            $sep = $line.IndexOf('=')
-            if ($sep -gt 0) {
-              $name = $line.Substring(0, $sep)
-              $value = $line.Substring($sep + 1)
-              Set-Item -Path "env:$name" -Value $value
-            }
-          }
-          $clPath = (Get-Command cl.exe -ErrorAction SilentlyContinue).Source
-          if (-not $clPath) { throw 'cl.exe not available after vcvarsall' }
-          if ($clPath -notlike '*14.44.*') { throw "cl.exe is not from the 14.44 toolset: $clPath" }
-          '@
-          $vsdev = $vsdevTemplate.Replace('__VCVARSALL__', $vcvarsall).Replace('__TOOLSET__', $toolset.Name)
-          $vsdev | Out-File -FilePath vsdev.ps1 -Encoding utf8
-          . .\vsdev.ps1
-          Write-Host "MSVC developer environment ready: $vsPath (toolset $($toolset.Name))"
+          # The runner's MSYS2 carries the environment directories but no
+          # compiler binaries. Install the UCRT64 toolchain via pacman: gcc
+          # provides libstdc++ including the import std module manifest
+          # (libstdc++.modules.json) and bits/std.cc that CMake's import std
+          # support needs; clang provides clang++; ninja the generator.
+          # UCRT64 matches Qt's win64_llvm_mingw ABI (MinGW-w64 + UCRT).
+          # pacman runs under MSYS2's bash. Verified with GCC libstdc++ 16.2
+          # + Clang 23 on the windows-2025 runner.
+          /c/msys64/usr/bin/bash.exe -lc '
+            pacman -S --noconfirm --needed \
+              mingw-w64-ucrt-x86_64-gcc \
+              mingw-w64-ucrt-x86_64-clang \
+              mingw-w64-ucrt-x86_64-ninja
+          '
+          echo "C:/msys64/ucrt64/bin" >> "$GITHUB_PATH"
+          /c/msys64/ucrt64/bin/clang++.exe --version | head -1
 
       - name: Install CMake ${{ env.CMAKE_VERSION }}
         run: |
@@ -277,9 +250,12 @@ jobs:
           version: ${{ env.QT_VERSION }}
           host: windows
           target: desktop
-          arch: win64_msvc2022_64
+          # win64_llvm_mingw: Qt built for MinGW-w64 + UCRT - the same ABI the
+          # MSYS2 UCRT64 clang toolchain produces (the dropped MSVC build used
+          # win64_msvc2022_64; see the toolchain note in the header).
+          arch: win64_llvm_mingw
           # Qt >= 6.11 changed the Windows repository layout to per-architecture
-          # folders (qt6_6121/qt6_6121_msvc2022_64/), which the released aqt 3.3.0
+          # folders (qt6_6121/qt6_6121_llvm_mingw/), which the released aqt 3.3.0
           # cannot resolve (it looks for the old nested qt6_6121/qt6_6121/). The
           # fix is merged in aqtinstall master but unreleased; source aqt from a
           # pinned commit (PEP 508) so the action pip-installs it. Linux keeps the
@@ -294,10 +270,12 @@ jobs:
 
       - name: Build and install GarminFit (CI helper project)
         run: |
-          . .\vsdev.ps1
+          # clang from the pacman step (on PATH) with libstdc++, so the static
+          # library's ABI matches the main build.
           cmake -S .github/ci/garminfit -B "$env:RUNNER_TEMP\garminfit-build" `
             -G Ninja -DCMAKE_BUILD_TYPE=Release `
-            -DCMAKE_CXX_COMPILER=cl `
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ `
+            -DCMAKE_CXX_FLAGS=-stdlib=libstdc++ `
             -DFIT_SDK_SOURCE="$env:RUNNER_TEMP\fit-cpp-sdk" `
             -DCMAKE_INSTALL_PREFIX="$env:RUNNER_TEMP\garminfit-prefix"
           cmake --build "$env:RUNNER_TEMP\garminfit-build"
@@ -314,30 +292,20 @@ jobs:
 
       - name: Configure (Release)
         run: |
-          . .\vsdev.ps1
-          # LTO off on Windows while the toolset is pinned to v143 (see the
-          # helper step): the modules ICE is a frontend crash that /GL does not
-          # influence, but dropping it removes one more variable from the build.
           $cmakeArgs = @(
             "-B", "build",
             "-G", "Ninja",
+            "-DCMAKE_TOOLCHAIN_FILE=$env:GITHUB_WORKSPACE\cmake\clang-mingw-toolchain.cmake",
             "-DCMAKE_BUILD_TYPE=Release",
-            "-DCMAKE_CXX_COMPILER=cl",
             "-DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }};$env:RUNNER_TEMP\garminfit-prefix",
             "-DBUNDLE_RUNTIME_DEPENDENCIES=ON",
             "-DENABLE_TEST_COVERAGE=OFF",
-            "-DENABLE_LTO=OFF",
             "-DCPACK_PACKAGE_VERSION=${{ steps.package-version.outputs.version }}"
           )
           cmake @cmakeArgs
 
       - name: Build
-        run: |
-          # Compiling invokes cl; the dev shell (INCLUDE/LIB/PATH) must be
-          # loaded here too - each step is a fresh shell, so the environment
-          # set during Configure does not carry over.
-          . .\vsdev.ps1
-          cmake --build build
+        run: cmake --build build
 
       - name: Run tests
         env:
@@ -365,6 +333,9 @@ jobs:
             "workouteditor.exe",
             "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll",
             "workoutlib.dll",
+            # MinGW runtime: the clang-built binaries need these on a clean
+            # machine (windeployqt ships only Qt).
+            "libstdc++-6.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll",
             "platforms\qwindows.dll")) {
             if (-not (Test-Path (Join-Path $binDir $required))) {
               throw "Missing in staging tree: $required"
@@ -401,6 +372,8 @@ jobs:
           foreach ($required in @(
             "Qt6Core.dll", "Qt6Gui.dll", "Qt6Widgets.dll",
             "workoutlib.dll",
+            # MinGW runtime, bundled by the install rules (see packaging.cmake).
+            "libstdc++-6.dll", "libgcc_s_seh-1.dll", "libwinpthread-1.dll",
             "platforms\qwindows.dll")) {
             if (-not (Test-Path (Join-Path $exe.DirectoryName $required))) {
               throw "Installed application is missing $required"

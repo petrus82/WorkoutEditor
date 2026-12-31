@@ -28,10 +28,8 @@ option(ENABLE_TEST_COVERAGE
        "Instrument the test binary with coverage (requires llvm-profdata/llvm-cov)" ON)
 message("Test coverage: ${ENABLE_TEST_COVERAGE}")
 
-## Link-time optimization (LTO/IPO) for Release builds. The Windows CI job
-## turns it off while it pins the MSVC toolset to v143: the modules internal
-## compiler error that build hit is a frontend crash /GL does not influence,
-## but dropping LTO removes one more variable from it.
+## Link-time optimization (LTO/IPO) for Release builds; applied only when the
+## compiler reports IPO support (check_ipo_supported below).
 option(ENABLE_LTO "Enable link-time optimization for Release builds" ON)
 message("LTO: ${ENABLE_LTO}")
 

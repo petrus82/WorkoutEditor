@@ -31,7 +31,9 @@ The codebase is written in C++23 with C++20 modules (`import std` included), bui
 ## Requirements
 
 - CMake ≥ 4.4 and Ninja
-- Clang ≥ 22 (tested with 23) or GCC 16
+- Clang ≥ 22 (tested with 23) or GCC 16 — on Windows, clang targeting
+  MinGW-w64/UCRT from the MSYS2 UCRT64 environment (see "Windows toolchain"
+  under Building)
 - Qt 6 (Core, Gui, Widgets)
 - Garmin FIT C++ SDK (headers; required by workoutlib)
 - The workoutlib submodule (`external/WorkoutLib`, remote: `github.com/petrus82/workoutlib`) is built from source via `add_subdirectory` — no install step. A system-installed `workoutlib` package is only a fallback for checkouts without the submodule.
@@ -42,21 +44,54 @@ workoutlib's own test suite additionally needs gtest, libmd and Java with the SD
 
 ```bash
 git submodule update --init          # fresh clone without the submodule
-cmake --preset "Clang Debug Build"   # or "GCC Debug Build"
+cmake --preset "Clang Debug Build"   # Linux; or "GCC Debug Build"
 ninja -C build
 ```
 
-The executable is `build/workouteditor`.
+On Windows use `cmake --preset "Clang MinGW Debug Build"` (see below). The
+executable is `build/workouteditor` (Windows: `build/workouteditor.exe`).
 
 Presets:
 
 | Preset | Build dir | Notes |
 | --- | --- | --- |
-| `Clang Debug Build` | `build/` | clang++, `-stdlib=libstdc++` |
-| `GCC Debug Build` | `build/` | g++ 16 |
+| `Clang Debug Build` | `build/` | Linux; clang++, `-stdlib=libstdc++` |
+| `GCC Debug Build` | `build/` | Linux; g++ 16 |
+| `Clang Release Build` | `build-release/` | Linux; Release — the build type CI ships |
+| `Clang MinGW Debug Build` | `build/` | Windows; MSYS2 UCRT64 clang++ (see below) |
+| `Clang MinGW Release Build` | `build-release/` | Windows; Release — the build type CI ships |
 | `Clang Debug Sanitizers` | `build-asan/` | ASan/UBSan/LSan for the test binary; coverage disabled |
+| `MSVC Debug Build` | `build/` | reference only — MSVC hits the modules ICE below |
 
 LTO is only enabled for Release builds.
+
+### Windows toolchain: LLVM-MinGW clang
+
+Windows builds use **clang targeting MinGW-w64/UCRT** from the MSYS2
+**UCRT64** environment (clang++ plus GCC's libstdc++ plus ninja), wired up by
+`cmake/clang-mingw-toolchain.cmake` and the `Clang MinGW Debug Build` /
+`Clang MinGW Release Build` presets.
+The UCRT64 ABI matches Qt's `win64_llvm_mingw` binaries, which CI installs.
+`import std` works because MSYS2's GCC libstdc++ ships a working
+`libstdc++.modules.json` module manifest (verified with GCC 16.2 + Clang 23 on
+the CI runner).
+
+**Why not MSVC?** Both MSVC toolsets available on the CI runner crash with an
+internal compiler error while compiling the module interface units that import
+the Qt module:
+
+```
+fatal error C1001: internal compiler error: ... in function-signature.cpp, line 213
+```
+
+The crash is triggered when MSVC instantiates `QFlags` templates inside a
+translation unit that imports the Qt module interface — observed at
+`src/color.cppm` (`const QColor defaultZone1{ Qt::gray };` and similar
+globals) and `src/settings.cpp`. It reproduces on toolset 14.44 (v143, the
+ABI-natural choice for Qt's MSVC binaries) and on the runner's default 14.52
+(Visual Studio 2026), compiled with `-std:c++latest` (14.44 predates
+`/std:c++23`); disabling LTO did not help. No workaround was found, so the
+project builds with clang on Windows — in CI and locally.
 
 ## Tests
 

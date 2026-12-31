@@ -12,6 +12,9 @@
 #       below). On Windows the CI build is static and no artifact is bundled.
 #     - on Windows, windeployqt is run over the staged executable during
 #       install, pulling the Qt runtime DLLs and plugins into the tree.
+#     - on Windows with the clang/MinGW toolchain, the MinGW runtime DLLs
+#       (libstdc++, libgcc, winpthread) are installed next to the executable;
+#       windeployqt ships only Qt.
 #   CPack discovers package contents by diffing the staging tree before and
 #   after the install, so files created during install (windeployqt output)
 #   end up in the generated packages as well.
@@ -90,6 +93,22 @@ if(BUNDLE_RUNTIME_DEPENDENCIES)
         message(FATAL_ERROR \"windeployqt failed; see the install output above.\")
       endif()
     ")
+
+    # A clang/MinGW build needs the MinGW runtime DLLs bundled next to the
+    # executable (windeployqt ships only Qt). The MSVC build uses the system
+    # VC++ runtime, so the DLLs are absent next to cl.exe and no install rule
+    # is added there. CMAKE_CXX_COMPILER can be a bare name (toolchain file)
+    # or a full path; find_program resolves either to the executable CMake
+    # actually uses, so the DLL directory is found reliably.
+    find_program(_cxx_compiler_exe "${CMAKE_CXX_COMPILER}")
+    if(_cxx_compiler_exe)
+      get_filename_component(_mingw_bin "${_cxx_compiler_exe}" DIRECTORY)
+      foreach(_runtime_dll IN ITEMS libstdc++-6.dll libgcc_s_seh-1.dll libwinpthread-1.dll)
+        if(EXISTS "${_mingw_bin}/${_runtime_dll}")
+          install(FILES "${_mingw_bin}/${_runtime_dll}" DESTINATION ${CMAKE_INSTALL_BINDIR})
+        endif()
+      endforeach()
+    endif()
   endif()
 endif()
 
