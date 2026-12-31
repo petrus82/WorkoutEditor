@@ -41,6 +41,18 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
   add_compile_options(-Wall -Wextra -Werror)
 endif()
 
+# MinGW keeps libstdc++'s "unstable" library features - std::print/println and
+# the terminal I/O internals they need - in a separate libstdc++exp archive
+# that no compiler links by default; without it those symbols stay unresolved
+# at link time (workoutlib's interval module uses std::println; the Windows CI
+# runner failed with undefined reference to std::__open_terminal). Verified:
+# link_libraries applies only to targets defined after it and places the
+# library after the objects, so this must precede the workoutlib subdirectory
+# and the app/test targets.
+if(MINGW)
+  link_libraries(stdc++exp)
+endif()
+
 # Qt stuff
 set(CMAKE_AUTOMOC OFF)
 set(CMAKE_AUTOUIC ON)
