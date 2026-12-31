@@ -1115,22 +1115,26 @@ void WorkoutView::styleAxisRangeButton (QToolButton &button)
  *       resize because the placements anchor to the plot geometry.
  * @post The power buttons are centred above the power caption with one
  *       spacing of gap, the time buttons sit right of the time caption flush
- *       with the plot's right edge inside the bottom edge band (kept inside
- *       the widget when the window is too narrow), and the reset button is
- *       inset in the bottom-left corner by the shared spacing.
+ *       with the plot's right edge inside the bottom edge band, and the reset
+ *       button is inset in the bottom-left corner by the shared spacing. Both
+ *       button rows are clamped inside the widget when it is too narrow for
+ *       them - wide font metrics push the centred power row past the left
+ *       edge on some platforms.
  */
 void WorkoutView::layoutAxisRangeButtons ()
 {
   // Power buttons: centred above the power caption with one spacing of
-  // gap to it.
+  // gap to it, clamped to the widget's left edge (wide font metrics widen
+  // the row and would push the centred placement negative otherwise).
   const auto powerCaption{ powerAxisCaptionRect () };
   const std::array<QToolButton *const, 2> powerRow{
     m_decreasePowerRangeButton,
     m_increasePowerRangeButton,
   };
   layoutButtonRow (powerRow,
-                   qRound (powerCaption.center ().x ()
-                           - (buttonRowWidth (powerRow) / rowCenterDivisor)),
+                   qMax (0, qRound (powerCaption.center ().x ()
+                                    - (buttonRowWidth (powerRow)
+                                       / rowCenterDivisor))),
                    qMax (0, m_margin - axisRangeSpacing
                                 - powerRow.front ()->sizeHint ().height ()));
 

@@ -144,12 +144,20 @@ void registerAxisTests ()
           };
           for (auto *button : buttons)
             {
+              // Name the button and print its geometry: a platform with wide
+              // font metrics can push a row past the widget edge, and the
+              // plain message alone would not say which button it was.
               checks.checkTrue (
                   button->x () >= 0
                       && button->x () + button->width () <= testViewWidth
                       && button->y () >= 0
                       && button->y () + button->height () <= testViewHeight,
-                  "axis-range buttons stay inside the widget");
+                  std::format ("axis-range button '{}' stays inside the widget "
+                               "(x={}, y={}, w={}, h={}, view={}x{})",
+                               button->objectName ().toStdString (),
+                               button->x (), button->y (), button->width (),
+                               button->height (), testViewWidth,
+                               testViewHeight));
               // The buttons blend into the plot: they carry the view's
               // background colour with black text on top.
               checks.checkEq (

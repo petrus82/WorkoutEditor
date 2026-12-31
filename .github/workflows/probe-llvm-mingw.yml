@@ -1,22 +1,18 @@
 # Temporary diagnostic probe (dispatch-only).
 #
-# Finding from the previous round: Qt's win64_llvm_mingw package is built with
-# libc++ - its std-crossing exports use std::__1 (e.g. registerConverterFunction
-# takes std::__1::function) and QString::toStdString is untagged, while our
-# libstdc++ build references the B5cxx11-tagged symbol. A no-modules minimal
-# test confirmed the mismatch is the package ABI, not the Qt module adapter.
-# win64_llvm_mingw therefore cannot link against a libstdc++ build (which
-# `import std` requires), so that arch is dead.
-#
-# This round tests the sibling arch `win64_mingw` - the classic GCC-built Qt
-# MinGW package, which is libstdc++ ABI. If its std-crossing exports are tagged
-# (B5cxx11) / libstdc++-mangled (std::function, not std::__1), our clang +
-# libstdc++ build links against it and `import std` keeps working (it depends on
-# our compiler + MSYS2's libstdc++ manifest, not on Qt's build).
-#   1. Dump libQt6Core.a / Qt6Core.dll exports for the two symbols.
-#   2. List Qt's bin/ for the MinGW runtime DLLs (packaging info).
-#   3. Minimal no-modules link test (plain #include <QtCore/QString> +
-#      toStdString) with our libstdc++ toolchain.
+# The Windows test run now completes, but two FIT-save tests fail with
+# "Could not set UTF-8 locale." WorkoutLib's setLocale() (fitfiles.cppm)
+# tries setlocale(LC_ALL, "en_US.UTF-8") and setlocale(LC_ALL, "C.UTF-8")
+# ... and both return nullptr on MSYS2, so every sv2wstring/wstring2string
+# call throws. This probe determines what the MSYS2 UCRT64 runtime actually
+# supports:
+#   1. Which locale names setlocale accepts (including the "" LANG fallback).
+#   2. Whether mbstowcs produces proper Unicode wchars under each accepted
+#      locale (proper UTF-8 decodes the sample to fewer wchars than bytes;
+#      a byte-per-byte "C" locale maps every byte 1:1) and whether the
+#      wcstombs round-trip is intact.
+# The result decides the WorkoutLib fix: extend the locale-name chain, or
+# switch the conversions to the Win32 UTF-8 API under _WIN32.
 # Delete this file once the diagnosis is acted on.
 
 name: probe-llvm-mingw
@@ -29,84 +25,120 @@ permissions:
 
 jobs:
   probe:
-    name: Qt win64_mingw (GCC/libstdc++) ABI diagnostic
+    name: MSYS2 UTF-8 locale diagnostic
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 20
     defaults:
       run:
         shell: bash
 
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
       - name: Install LLVM-MinGW toolchain (UCRT64) via pacman
         run: |
           /c/msys64/usr/bin/bash.exe -lc '
             pacman -S --noconfirm --needed \
               mingw-w64-ucrt-x86_64-gcc \
-              mingw-w64-ucrt-x86_64-clang \
-              mingw-w64-ucrt-x86_64-ninja
+              mingw-w64-ucrt-x86_64-clang
           '
           echo "C:/msys64/ucrt64/bin" >> "$GITHUB_PATH"
           /c/msys64/ucrt64/bin/clang++.exe --version | head -1
 
-      - name: Install Qt 6.12.1 (win64_mingw, GCC-built)
-        id: install-qt
-        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
-        with:
-          version: 6.12.1
-          host: windows
-          target: desktop
-          arch: win64_mingw
-          aqtsource: "aqtinstall @ git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4"
-          cache: true
-          set-env: false
-
-      - name: Dump Qt6Core std-crossing exports
+      - name: Locale acceptance + UTF-8 round-trip probe
         run: |
-          qt="${{ steps.install-qt.outputs.qt-root-dir }}"
-          objdump=/c/msys64/ucrt64/bin/objdump.exe
-          core_a="$qt/lib/libQt6Core.a"
-          core_dll="$qt/bin/Qt6Core.dll"
-          echo "Qt root: $qt"
-          echo ""
-          echo "=== libQt6Core.a: toStdString (raw mangled) ==="
-          "$objdump" -t "$core_a" 2>/dev/null | grep -i "7QString11toStdString" | head -10 || echo "(none)"
-          echo "=== libQt6Core.a: registerConverterFunction (raw mangled) ==="
-          "$objdump" -t "$core_a" 2>/dev/null | grep -i "registerConverterFunction" | head -10 || echo "(none)"
-          echo "=== libQt6Core.a: same, demangled ==="
-          "$objdump" -t -C "$core_a" 2>/dev/null | grep -iE "toStdString|registerConverterFunction" | head -10 || echo "(none)"
-          echo "=== Qt6Core.dll export table (grep) ==="
-          "$objdump" -p "$core_dll" 2>/dev/null | grep -iE "toStdString|registerConverterFunction" | head -10 || echo "(none)"
-          echo "=== Qt bin/ MinGW runtime DLLs (packaging info) ==="
-          ls "$qt/bin/" | grep -iE "libstdc|libgcc|winpthread|ssl|crypto" || echo "(none found)"
-
-      - name: Minimal toStdString link test (libstdc++, no modules)
-        run: |
-          qt="${{ steps.install-qt.outputs.qt-root-dir }}"
           clangxx=/c/msys64/ucrt64/bin/clang++.exe
-          mkdir -p /tmp/qttest
-          cat > /tmp/qttest/main.cpp <<'EOF'
-          #include <QtCore/QString>
+          mkdir -p /tmp/loc
+          cat > /tmp/loc/main.cpp <<'EOF'
+          #include <clocale>
           #include <cstdio>
-          int main() {
-              QString s("hello");
-              std::string x = s.toStdString();
-              std::printf("%s\n", x.c_str());
-              return 0;
+          #include <cstdlib>
+          #include <cstring>
+          #include <string>
+
+          namespace
+          {
+          // UTF-8 sample with multi-byte characters: "Müller - Straße [üöä]"
+          constexpr const char *utf8Sample{
+              "M\xc3\xbcller - Stra\xc3\x9fe [\xc3\xbc\xc3\xb6\xc3\xa4]"};
+
+          constexpr bool isUtf8LeadByte (char byte)
+          {
+            return (static_cast<unsigned char> (byte) & 0xC0) != 0x80;
+          }
+
+          // Converts the sample under the current locale and reports the wchar
+          // count (proper UTF-8 decoding yields the character count; a
+          // byte-per-byte locale yields the byte count) and round-trip state.
+          void reportConversion ()
+          {
+            const std::size_t maxWide{ std::strlen (utf8Sample) };
+            std::wstring wide (maxWide, L'\0');
+            const std::size_t wideLen{
+                std::mbstowcs (wide.data (), utf8Sample, maxWide)};
+            if (wideLen == static_cast<std::size_t> (-1))
+              {
+                std::printf ("    mbstowcs: FAILED\n");
+                return;
+              }
+            wide.resize (wideLen);
+            std::string back (wideLen * 4 + 1, '\0');
+            const std::size_t backLen{
+                std::wcstombs (back.data (), wide.c_str (), back.size ())};
+            const bool roundTrip{ backLen != static_cast<std::size_t> (-1)
+                                  && back.substr (0, backLen) == utf8Sample };
+            std::printf ("    mbstowcs: %zu wchars, round-trip: %s\n", wideLen,
+                         roundTrip ? "OK" : "CORRUPTED");
+          }
+          } // namespace
+
+          int main ()
+          {
+            const char *langEnv{ std::getenv ("LANG") };
+            std::printf ("LANG env: %s\n", langEnv ? langEnv : "(unset)");
+            std::size_t charCount{ 0 };
+            for (const char *p = utf8Sample; *p != '\0'; ++p)
+              {
+                if (isUtf8LeadByte (*p))
+                  {
+                    ++charCount;
+                  }
+              }
+            std::printf ("sample: %zu bytes, %zu characters "
+                         "(proper UTF-8 -> %zu wchars; byte-per-byte -> %zu)\n",
+                         std::strlen (utf8Sample), charCount, charCount,
+                         std::strlen (utf8Sample));
+            const char *names[] = {
+                "",
+                "C",
+                "POSIX",
+                "en_US.UTF-8",
+                "en_US.utf8",
+                "C.UTF-8",
+                "UTF-8",
+                ".UTF-8",
+                "English_United States.65001",
+                "enu",
+                nullptr,
+            };
+            for (const char **it = names; *it != nullptr; ++it)
+              {
+                const char *accepted{ std::setlocale (LC_ALL, *it) };
+                std::printf ("setlocale(LC_ALL, %-28s) -> %s\n", *it,
+                             accepted ? accepted : "(nullptr)");
+                if (accepted != nullptr)
+                  {
+                    reportConversion ();
+                  }
+              }
+            return 0;
           }
           EOF
-          echo "--- compile ---"
-          "$clangxx" -std=c++20 -stdlib=libstdc++ -I"$qt/include" -c /tmp/qttest/main.cpp -o /tmp/qttest/main.o
-          echo "COMPILE_RC=$?"
-          echo "--- link against Qt6Core ---"
-          "$clangxx" -std=c++20 -stdlib=libstdc++ /tmp/qttest/main.o -o /tmp/qttest/test.exe \
-            -L"$qt/lib" -lQt6Core -lkernel32
-          rc=$?
-          echo "LINK_RC=$rc"
-          if [ $rc -eq 0 ]; then
-            echo "RESULT: LINK OK - win64_mingw is libstdc++-ABI compatible; viable Windows path"
-          else
-            echo "RESULT: LINK FAILED - win64_mingw exports do not match libstdc++ either"
-          fi
+          "$clangxx" -std=c++20 -stdlib=libstdc++ /tmp/loc/main.cpp \
+            -o /tmp/loc/localeprobe.exe || exit 1
+          echo "--- run under the runner default environment ---"
+          /tmp/loc/localeprobe.exe
+          echo ""
+          echo "--- run with LANG=en_US.UTF-8 ---"
+          LANG=en_US.UTF-8 /tmp/loc/localeprobe.exe
+          echo ""
+          echo "--- run with LANG unset ---"
+          env -u LANG /tmp/loc/localeprobe.exe
