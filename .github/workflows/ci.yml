@@ -1,14 +1,13 @@
 # CI/CD pipeline for WorkoutEditor.
 #
 # Triggers:
-#   pull_request      - build Linux + Windows, run tests, upload artifacts.
-#   push to master    - same as pull_request (distributable artifacts are
-#                       uploaded to the workflow run, nothing is published).
 #   tags v*           - build both platforms, run tests, generate the Windows
 #                       MSI and the Linux tarball, publish a GitHub Release
 #                       with the packages attached.
-#   workflow_dispatch - manual runs; behaves like a push (release only when
-#                       dispatched on a v* tag).
+#   workflow_dispatch - manual runs; behaves like a tag run when dispatched on
+#                       a v* tag, otherwise builds the artifacts without
+#                       publishing.
+# Pull requests and branch pushes deliberately do not run this workflow.
 #
 # Toolchain pins (all verified against the CMake 4.5 import std support
 # matrix, cmake-cxxmodules(7)):
@@ -27,16 +26,15 @@
 #   - Least privilege: read-only contents token everywhere; the release job
 #     is the only one with write access and runs exclusively for v* tags,
 #     which only repository writers can create.
-#   - Pull-request builds never publish anything and use no secrets, so
-#     untrusted fork code cannot reach privileged credentials.
+#   - The workflow runs only for tags and manual dispatches; pull requests and
+#     branch pushes never trigger it, so untrusted fork code cannot reach the
+#     pipeline or its credentials.
 #   - Actions are pinned to commit SHAs (version in the trailing comment).
 
 name: CI
 
 on:
-  pull_request:
   push:
-    branches: [master, main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -93,7 +91,9 @@ jobs:
           version: ${{ env.QT_VERSION }}
           host: linux
           target: desktop
-          arch: gcc_64
+          # Qt repository metadata >= 6.7 names the Linux x64 gcc packages
+          # linux_gcc_64; the legacy gcc_64 name no longer resolves for 6.8.x.
+          arch: linux_gcc_64
           # Installs the system libraries the downloaded Qt needs at runtime;
           # the headless test run (offscreen platform) depends on them.
           install-deps: true
@@ -195,6 +195,30 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Prepare MSVC developer environment helper
+        run: |
+          # This job must compile with MSVC (import std requires the MSVC
+          # toolset, and the ABI must match the rest of the build), but the
+          # runner's default shell does not reliably expose the MSVC tools.
+          # Locate Visual Studio via vswhere and write a helper that loads its
+          # developer shell (cl.exe plus the INCLUDE/LIB environment); every
+          # step that invokes cmake or the build dot-sources it.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found" }
+          $vsPath = & $vswhere -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -property installationPath
+          if (-not $vsPath) { throw "No Visual Studio installation with the MSVC toolset found" }
+          @"
+          Import-Module '$vsPath\Common7\Tools\Microsoft.VisualStudio.DevShell.dll'
+          Enter-VsDevShell -VsInstallPath '$vsPath' -SkipAutomaticLocation -DevCmdArguments '-arch=x64' | Out-Null
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) {
+            throw 'cl.exe not available after Enter-VsDevShell'
+          }
+          "@ | Out-File -FilePath vsdev.ps1 -Encoding utf8
+          . .\vsdev.ps1
+          Write-Host "MSVC developer environment ready: $vsPath"
+
       - name: Install CMake ${{ env.CMAKE_VERSION }}
         run: |
           $zip = "cmake-$env:CMAKE_VERSION-windows-x86_64.zip"
@@ -234,8 +258,10 @@ jobs:
 
       - name: Build and install GarminFit (CI helper project)
         run: |
+          . .\vsdev.ps1
           cmake -S .github/ci/garminfit -B "$env:RUNNER_TEMP\garminfit-build" `
             -G Ninja -DCMAKE_BUILD_TYPE=Release `
+            -DCMAKE_CXX_COMPILER=cl `
             -DFIT_SDK_SOURCE="$env:RUNNER_TEMP\fit-cpp-sdk" `
             -DCMAKE_INSTALL_PREFIX="$env:RUNNER_TEMP\garminfit-prefix"
           cmake --build "$env:RUNNER_TEMP\garminfit-build"
@@ -252,10 +278,12 @@ jobs:
 
       - name: Configure (Release)
         run: |
+          . .\vsdev.ps1
           $cmakeArgs = @(
             "-B", "build",
             "-G", "Ninja",
             "-DCMAKE_BUILD_TYPE=Release",
+            "-DCMAKE_CXX_COMPILER=cl",
             "-DCMAKE_PREFIX_PATH=${{ steps.install-qt.outputs.qt-root-dir }};$env:RUNNER_TEMP\garminfit-prefix",
             "-DBUNDLE_RUNTIME_DEPENDENCIES=ON",
             "-DCPACK_PACKAGE_VERSION=${{ steps.package-version.outputs.version }}"

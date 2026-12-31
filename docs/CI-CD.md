@@ -11,10 +11,11 @@ logic between flows:
 
 | Trigger | Behavior |
 | --- | --- |
-| Pull request | Build Linux + Windows, run tests, upload workflow artifacts. Nothing is published. |
-| Push to `master`/`main` | Same as pull request; distributable artifacts are attached to the workflow run. |
 | Tag `v*` (e.g. `v0.0.2`) | Build + test both platforms, generate the Windows MSI and the Linux tarball, then publish a GitHub Release with the packages attached. |
-| `workflow_dispatch` | Manual run; behaves like a push. A release is published only when dispatched on a `v*` tag. |
+| `workflow_dispatch` | Manual run; a release is published only when dispatched on a `v*` tag, otherwise the artifacts are attached to the run only. |
+
+Pull requests and branch pushes deliberately do not run the workflow; use a tag
+or a manual dispatch to build.
 
 Jobs:
 
@@ -33,8 +34,9 @@ Security posture:
 - The workflow runs with a read-only `contents` token; only the `release` job
   escalates to `contents: write`, and it runs exclusively for `v*` tags, which
   only users with write access can create.
-- Pull-request builds publish nothing and use no secrets, so code from forks
-  cannot reach privileged credentials.
+- The workflow runs only for `v*` tags and manual dispatches; pull requests and
+  branch pushes never trigger it, so code from forks cannot reach the pipeline
+  or its credentials.
 - Actions are pinned to commit SHAs (the version is in a trailing comment).
 - No credentials or certificates are stored in the repository (see code
   signing below).
@@ -46,9 +48,9 @@ Security posture:
 | CMake | 4.5.2 (Kitware release download) | `import std` went official in CMake 4.5; matches the local development setup. WorkoutLib requires CMake ≥ 4.4. |
 | Ubuntu | 26.04 | `import std` with libstdc++ requires a working `libstdc++.modules.json`; Ubuntu releases before 26.04 ship a broken one (Ubuntu bug 2141579). Do not downgrade the runner. |
 | Compiler (Linux) | clang (Ubuntu 26.04 default: LLVM 21) | CMake requires clang ≥ 19.1 with libstdc++ for `import std`. |
-| Compiler (Windows) | MSVC (windows-2025 image) | CMake requires MSVC toolset ≥ 14.36 (VS 17.6+) for `import std`. Since June 2026 the `windows-2025` label points to the Visual Studio 2026 image (toolset 14.5x), which satisfies the requirement; `windows-2022` (VS 2022, toolset 14.4x) remains a valid fallback. |
+| Compiler (Windows) | MSVC (windows-2025 image) | CMake requires MSVC toolset ≥ 14.36 (VS 17.6+) for `import std`. Since June 2026 the `windows-2025` label points to the Visual Studio 2026 image (toolset 14.5x), which satisfies the requirement; `windows-2022` (VS 2022, toolset 14.4x) remains a valid fallback. The workflow loads the Visual Studio developer shell explicitly (vswhere + `Enter-VsDevShell`) and passes `cl` as the compiler, because the runner's default shell does not reliably expose the MSVC tools (a first CI run picked GNU 15.2 instead). |
 | Generator | Ninja (≥ 1.11) | The only generator family CMake supports for `import std`. |
-| Qt | 6.8.3 LTS | The project calls `qt_standard_project_setup()`, which Qt < 6.5 does not provide. 6.8 is the current LTS. |
+| Qt | 6.8.3 LTS | The project calls `qt_standard_project_setup()`, which Qt < 6.5 does not provide. 6.8 is the current LTS. Linux packages install under the architecture name `linux_gcc_64` — the Qt repository metadata name since 6.7; the legacy `gcc_64` no longer resolves for 6.8.x. |
 | Garmin FIT SDK | `garmin/fit-cpp-sdk` tag `21.195.0` | The version the local development setup uses; workoutlib's `fit_profile.cppm` is generated from this SDK's `fit_profile.hpp`. |
 | WiX | v3.14 binaries (`wix314rtm`) | CPack's WIX generator drives the v3 tools `candle`/`light`; the default template already provides `MajorUpgrade` handling. |
 
@@ -56,10 +58,11 @@ Security posture:
 
 ### CI runners (installed by the workflow)
 
-- Linux: `clang`, `ninja-build`, `libmd-dev` (apt), CMake 4.5.2, Qt 6.8.3
+- Linux: `clang`, `g++` (libstdc++ headers + `libstdc++.modules.json` for
+  `import std`), `ninja-build`, `libmd-dev` (apt), CMake 4.5.2, Qt 6.8.3
   (action, with its runtime dependencies via `install-deps`).
-- Windows: MSVC + Ninja (preinstalled), CMake 4.5.2, WiX v3 binaries, Qt 6.8.3
-  (action).
+- Windows: MSVC + Ninja (preinstalled; the workflow loads the Visual Studio
+  developer shell explicitly), CMake 4.5.2, WiX v3 binaries, Qt 6.8.3 (action).
 
 ### Application runtime (end users)
 
@@ -74,9 +77,9 @@ Security posture:
 
 ## How to trigger builds
 
-- Open or update a pull request, or push to `master`/`main`: both platform jobs
-  run automatically.
-- Run the workflow manually via *Actions → CI → Run workflow* (`workflow_dispatch`).
+- Push a `v*` tag: both platform jobs run and a GitHub Release is published.
+- Run the workflow manually via *Actions → CI → Run workflow* (`workflow_dispatch`);
+  dispatching on a branch builds the artifacts without publishing a release.
 - Build logs are preserved as step logs; packages are attached to the run as
   workflow artifacts (*Summary → Artifacts*).
 
@@ -88,8 +91,10 @@ git push origin v0.0.2
 ```
 
 The tag must match `v*`. The package version is derived from the tag
-(`v0.0.2` → `0.0.2`); non-tag builds use the `project()` version from
-`CMakeLists.txt` (currently `0.0.1`).
+(`v0.0.2` → `0.0.2`); manual branch builds use the `project()` version from
+`CMakeLists.txt` (currently `0.0.1`). The MSI-internal product version uses the
+numeric prefix of the tag version (`v0.0.1-beta` → `0.0.1`), because the WiX
+schema requires a numeric version; the package file names keep the full version.
 
 ## How GitHub Releases are generated
 
@@ -100,11 +105,11 @@ creates a GitHub Release for the tag with:
 - `workouteditor-<version>-Linux.tar.gz` (+ `.sha256`)
 
 Release notes are generated automatically. Tags containing `-` become
-pre-releases. Nothing is published for pull requests or branch pushes.
+pre-releases. Manual dispatches on branches build artifacts without publishing.
 
 ## Where build artifacts can be downloaded
 
-- **Workflow runs** (PRs, pushes, manual runs): the run's *Summary* page lists
+- **Workflow runs** (tag runs, manual dispatches): the run's *Summary* page lists
   the `workouteditor-linux-x86_64` and `workouteditor-windows-x64` artifacts.
 - **Releases**: `https://github.com/petrus82/WorkoutEditor/releases` for `v*`
   tags.

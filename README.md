@@ -114,18 +114,6 @@ Module conventions:
 
 The repository carries a `.vscode/` setup for Visual Studio Code: the CMake Tools extension, the clangd extension (reads `.clangd` and the `build/` compilation database), the LLDB DAP extension for debugging (`launch.json`) and Coverage Gutters for coverage analysis.
 
-## CI/CD
-
-The GitHub Actions pipeline in [`.github/workflows/ci.yml`](`.github/workflows/ci.yml`) builds and tests the application on Linux (Ubuntu 26.04, clang) and Windows (MSVC + Ninja) for every pull request and push, and packages the results:
-
-- **Pull requests / pushes**: Release builds, `ctest`, and workflow artifacts — nothing is published.
-- **`v*` tags** (e.g. `v0.0.2`): additionally generates the Windows MSI (CPack + WiX) and the Linux tarball, and publishes them as a GitHub Release.
-- **Manual runs**: *Actions → CI → Run workflow*.
-
-Packaging is driven by [`cmake/packaging.cmake`](`cmake/packaging.cmake`): the `BUNDLE_RUNTIME_DEPENDENCIES` option (used by CI) installs the GarminFit runtime library and — on Windows — deploys the Qt runtime via `windeployqt` during install, so the MSI is self-contained. The Garmin FIT C++ SDK is built from the official `garmin/fit-cpp-sdk` source by the CI helper in [`.github/ci/garminfit`](`.github/ci/garminfit`).
-
-Full details — workflow architecture, pinned toolchain versions and why, triggers, releases, artifact locations and optional code signing — are in [`docs/CI-CD.md`](`docs/CI-CD.md`).
-
 ## Troubleshooting
 
 ### Error: Experimental `import std` support not enabled
