@@ -345,7 +345,28 @@ int Registry::runTests (const std::vector<std::string> &filters,
         }
       catch (const std::exception &exception)
         {
+#ifdef WORKOUTEDITOR_HAS_STACKTRACE
+          // The throwing frames are already unwound when the handler runs,
+          // so this trace shows the registry's call path, not the throw
+          // site - a safety net for failures whose what() text is generic.
+          std::string message{ std::format ("exception: {}",
+                                            exception.what ()) };
+          try
+            {
+              const std::stacktrace trace{ std::stacktrace::current () };
+              for (const auto &frame : trace)
+                {
+                  message += std::format ("\n    at {}", frame.description ());
+                }
+            }
+          catch (...)
+            {
+              message += "\n    (stacktrace unavailable)";
+            }
+          checks.fail (message);
+#else
           checks.fail (std::format ("exception: {}", exception.what ()));
+#endif
         }
       catch (...)
         {
