@@ -22,8 +22,9 @@ option(ENABLE_SANITIZERS
 message("Sanitizers: ${ENABLE_SANITIZERS}")
 
 ## Test coverage: instruments the test binary with Clang's profiling flags and
-## adds the `coverage_target` ninja target (see cmake/coverage.cmake). It is a
-## local development aid; CI disables it (the runners lack llvm-profdata/llvm-cov).
+## adds the `coverage_target` ninja target (see cmake/coverage.cmake). The
+## coverage workflow (.github/workflows/coverage.yml) turns it on and installs
+## the llvm tools the runners lack; ci.yml and packaging builds disable it.
 option(ENABLE_TEST_COVERAGE
        "Instrument the test binary with coverage (requires llvm-profdata/llvm-cov)" ON)
 message("Test coverage: ${ENABLE_TEST_COVERAGE}")

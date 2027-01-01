@@ -1,0 +1,120 @@
+# Sanitizer run for WorkoutEditor.
+#
+# Triggers:
+#   push to master       - keeps the README badge fresh after every change
+#   workflow_dispatch    - manual runs
+#
+# Builds the test binary with ASan/UBSan/LSan (ENABLE_SANITIZERS; Clang only,
+# coverage is disabled in that configuration) and runs the suite through
+# ctest. CMake attaches the strict sanitizer environment to the test
+# (SANITIZER_ENVIRONMENT in CMakeLists.txt): any UBSan/ASan report halts the
+# run, leak detection is on - a detected issue fails the job.
+#
+# Toolchain and dependency pins mirror ci.yml (CMake 4.5.2, Ubuntu 26.04
+# clang 21 + libstdc++ from GCC 15, Qt 6.12.1 linux_gcc_64, Garmin FIT SDK
+# 21.195.0).
+#
+# Security: read-only contents token; only master pushes and manual
+# dispatches trigger the workflow, so untrusted fork code never reaches it.
+
+name: Sanitizers
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  QT_VERSION: "6.12.1"
+  CMAKE_VERSION: "4.5.2"
+  FIT_SDK_REPO: "garmin/fit-cpp-sdk"
+  FIT_SDK_TAG: "21.195.0"
+
+jobs:
+  sanitizers:
+    name: Sanitizers (Ubuntu 26.04, clang)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+
+      - name: Install CMake ${{ env.CMAKE_VERSION }}
+        run: |
+          wget -q "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz"
+          sudo tar -xzf "cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" -C /opt
+          echo "/opt/cmake-${CMAKE_VERSION}-linux-x86_64/bin" >> "$GITHUB_PATH"
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          # clang: the Ubuntu 26.04 image carries LLVM 21; the metapackage
+          # guarantees /usr/bin/clang (sanitizers require Clang). g++: clang++
+          # -stdlib=libstdc++ compiles against the GCC libstdc++ headers, and
+          # the working libstdc++.modules.json (needed for import std) ships
+          # with libstdc++-dev, which g++ pulls in. ninja is preinstalled on
+          # the runners; installing it keeps the job self-contained.
+          sudo apt-get install -y clang g++ ninja-build
+
+      - name: Install Qt ${{ env.QT_VERSION }}
+        id: install-qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: linux
+          target: desktop
+          # Qt repository metadata >= 6.7 names the Linux x64 gcc packages
+          # linux_gcc_64; the legacy gcc_64 name no longer resolves for 6.8.x.
+          arch: linux_gcc_64
+          # Installs the system libraries the downloaded Qt needs at runtime;
+          # the headless test run (offscreen platform) depends on them.
+          install-deps: true
+          cache: true
+          set-env: false
+
+      - name: Clone Garmin FIT C++ SDK ${{ env.FIT_SDK_TAG }}
+        run: |
+          git clone --depth 1 --branch "${FIT_SDK_TAG}" \
+            "https://github.com/${FIT_SDK_REPO}" "${RUNNER_TEMP}/fit-cpp-sdk"
+
+      - name: Build and install GarminFit (CI helper project)
+        run: |
+          cmake -S .github/ci/garminfit -B "${RUNNER_TEMP}/garminfit-build" \
+            -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DFIT_SDK_SOURCE="${RUNNER_TEMP}/fit-cpp-sdk" \
+            -DCMAKE_INSTALL_PREFIX="${RUNNER_TEMP}/garminfit-prefix"
+          cmake --build "${RUNNER_TEMP}/garminfit-build"
+          cmake --install "${RUNNER_TEMP}/garminfit-build"
+
+      - name: Configure (Debug, sanitizers)
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_PREFIX_PATH="${{ steps.install-qt.outputs.qt-root-dir }};${RUNNER_TEMP}/garminfit-prefix" \
+            -DENABLE_SANITIZERS=ON
+
+      - name: Build
+        run: cmake --build build
+
+      - name: Run tests (ASan/UBSan/LSan)
+        env:
+          # The offscreen platform plugin ships with the CI Qt install. The
+          # sanitizer options themselves come from the ctest test properties
+          # (SANITIZER_ENVIRONMENT in CMakeLists.txt).
+          QT_PLUGIN_PATH: ${{ steps.install-qt.outputs.qt-root-dir }}/plugins
+        run: ctest --test-dir build --output-on-failure

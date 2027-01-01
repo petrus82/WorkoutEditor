@@ -1,8 +1,10 @@
 # CI/CD
 
-This document describes the GitHub Actions pipeline in `.github/workflows/ci.yml`,
-the packaging configuration in `cmake/packaging.cmake` and the CI-only Garmin FIT
-SDK build helper in `.github/ci/garminfit/`.
+This document describes the GitHub Actions pipeline in `.github/workflows/ci.yml`
+and the two auxiliary workflows (`.github/workflows/coverage.yml`,
+`.github/workflows/sanitizers.yml`), the packaging configuration in
+`cmake/packaging.cmake` and the CI-only Garmin FIT SDK build helper in
+`.github/ci/garminfit/`.
 
 ## Workflow architecture
 
@@ -16,6 +18,23 @@ logic between flows:
 
 Pull requests and branch pushes deliberately do not run the workflow; use a tag
 or a manual dispatch to build.
+
+Two auxiliary workflows complement it, both triggered by pushes to `master` and
+by `workflow_dispatch` (so their README badges stay fresh), both with a
+read-only `contents` token and the same pinned toolchain setup as `ci.yml`:
+
+- **`coverage.yml`** — Linux (Ubuntu 26.04, clang), Debug build with
+  `ENABLE_TEST_COVERAGE=ON`; runs the suite through the `coverage_target`
+  ninja target and exports `lcov.info`. The runner image lacks the coverage
+  tools, so the job installs Ubuntu's `llvm` package (its dependency `llvm-21`
+  matches the runner's clang 21, keeping the profile format consistent). The
+  coverage percentages land in the job summary; the lcov files are uploaded as
+  an artifact.
+- **`sanitizers.yml`** — Linux (Ubuntu 26.04, clang), Debug build with
+  `ENABLE_SANITIZERS=ON` (ASan/UBSan/LSan for the test binary; Clang only);
+  runs the suite through ctest, which injects the strict sanitizer environment
+  (`SANITIZER_ENVIRONMENT` in `CMakeLists.txt`), so any detected issue fails
+  the job.
 
 Jobs:
 
@@ -175,16 +194,16 @@ install step.
   applies to its use and redistribution; on Linux the bundled `libGarminFit.so`
   and on Windows the GarminFit code linked into `workoutlib.dll` are covered by
   it.
-- **Coverage/sanitizers are not run in CI** — they are local development aids
-  (`ninja coverage_target`, `ENABLE_SANITIZERS`); CI focuses on the Release
-  build, tests and packaging.
+- **Coverage/sanitizers run on `master` pushes** via the auxiliary workflows
+  (`coverage.yml`, `sanitizers.yml`); `ci.yml` itself stays focused on the
+  Release build, tests and packaging for tags and dispatches.
 - **Local Windows builds**: use the `Clang MinGW Debug Build` preset with an
   MSYS2 UCRT64 environment (clang++, GCC's libstdc++ and ninja on PATH; see
   `cmake/clang-mingw-toolchain.cmake` and the README's "Windows toolchain"
   section). Qt must be the `win64_mingw` package (GCC-built, libstdc++ ABI);
   `win64_llvm_mingw` is libc++-built and its std-crossing exports do not link.
-  The `MSVC Debug Build` preset remains for reference, but MSVC
-  currently hits the modules ICE described there and cannot build the project.
+  There is no MSVC preset: MSVC currently hits the modules ICE described
+  there and cannot build the project.
 - **The Windows MSI was not executable-verified locally** (Linux-only dev
   machine); the workflow verifies it by silent install/uninstall on the runner
   and checks the deployed file inventory.
