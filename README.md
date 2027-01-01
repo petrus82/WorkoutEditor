@@ -37,33 +37,11 @@ Pre-built packages are attached to the
   Score** (its overall training load) and **Bike Intensity** (how hard it is
   relative to your FTP). Both scores show "—" until the workout can be
   evaluated.
-- Unsaved changes are tracked: the save actions are enabled exactly when
-  there is something to save.
 
 ### File formats
 
-- Open and save `.fit`, `.plan`, `.erg` and `.mrc` files.
-- The save dialog offers exactly the formats the workout's content can be
-  written to: FIT and PLAN always; ERG only when all targets are plain watts;
-  MRC only when all targets are plain %FTP. Workouts that mix both target
-  kinds or use power zones are limited to FIT and PLAN.
-- A typed file name is completed with the selected format's extension when it
-  carries none; replacing an existing file is confirmed before it is
-  overwritten.
-- ERG and MRC files cannot store differing low and high targets: saving to one
-  of them asks whether to switch the file format, keep the low values, keep
-  the high values, or cancel.
-
-### Interface
-
-- Three-panel layout: the workout's structure on the left, an interactive
-  power chart in the middle, and the workout and interval property panels on
-  the right.
-- Power-zone colors are clickable and remembered; the window's size and state
-  are restored the next time the app starts.
-
-Everything below is technical: building from source, running tests, and the
-toolchain details behind the Windows build.
+- Open and save Garmin `.fit`, Wahoo `.plan`, `.erg` and `.mrc` workout files.
+- ERG can only store watts, MRC files can only store percent FTP values.
 
 ## Building from source
 
@@ -77,7 +55,7 @@ Requirements:
   MinGW-w64/UCRT from the MSYS2 UCRT64 environment (see "Windows toolchain"
   below)
 - Qt 6 (Core, Gui, Widgets)
-- Garmin FIT C++ SDK (headers; required by workoutlib)
+- [Garmin FIT C++ SDK](https://github.com/garmin/fit-cpp-sdk)
 - The workoutlib submodule (`external/WorkoutLib`, remote:
   `github.com/petrus82/workoutlib`) is built from source via
   `add_subdirectory` — no install step. A system-installed `workoutlib`
@@ -114,9 +92,7 @@ Windows builds use **clang targeting MinGW-w64/UCRT** from the MSYS2
 **UCRT64** environment (clang++ plus GCC's libstdc++ plus ninja), wired up by
 the toolchain file `cmake/clang-mingw-toolchain.cmake` and the `Clang MinGW
 Debug Build` / `Clang MinGW Release Build` presets.
-`import std` works because MSYS2's GCC libstdc++ ships a working
-`libstdc++.modules.json` module manifest (verified with GCC 16.2 + Clang 23 on
-the CI runner).
+`import std` needs a working `libstdc++.modules.json` module manifest (verified with GCC 16.2 + Clang 23 on the CI runner).
 
 CI installs Qt's **`win64_mingw`** binaries (GCC-built, libstdc++ ABI), not
 `win64_llvm_mingw`: the latter is built with **libc++**, so its std-crossing
@@ -128,20 +104,7 @@ toolchain exactly.
 
 **Why not MSVC?** Both MSVC toolsets available on the CI runner crash with an
 internal compiler error while compiling the module interface units that import
-the Qt module:
-
-```
-fatal error C1001: internal compiler error: ... in function-signature.cpp, line 213
-```
-
-The crash is triggered when MSVC instantiates `QFlags` templates inside a
-translation unit that imports the Qt module interface — observed at
-`src/color.cppm` (`const QColor defaultZone1{ Qt::gray };` and similar
-globals) and `src/settings.cpp`. It reproduces on toolset 14.44 (v143, the
-ABI-natural choice for Qt's MSVC binaries) and on the runner's default 14.52
-(Visual Studio 2026), compiled with `-std:c++latest` (14.44 predates
-`/std:c++23`); disabling LTO did not help. No workaround was found, so the
-project builds with clang on Windows — in CI and locally.
+the Qt module.
 
 ## Tests
 
@@ -187,10 +150,6 @@ src/tests/                test module units, fixtures and the test entry point (
 external/WorkoutLib/      workoutlib submodule
 cmake/                    toolchains, std-module gate and coverage helpers
 ```
-
-## Development environment
-
-The repository carries a `.vscode/` setup for Visual Studio Code: the CMake Tools extension, the clangd extension (reads `.clangd` and the `build/` compilation database), the LLDB DAP extension for debugging (`launch.json`) and Coverage Gutters for coverage analysis.
 
 ## Troubleshooting
 
