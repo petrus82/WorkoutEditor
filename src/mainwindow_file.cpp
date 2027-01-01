@@ -710,8 +710,8 @@ void MainWindowUI::collapseIntensityTargets (Workouts::Level level)
   m_intensityTargetsDiffer = false;
   markDirty ();
   refreshModelAndView ();
-  // The panel shows the collapsed targets of the selected interval.
-  const auto selected{ selectedInterval () };
+  // The panel shows the collapsed targets of the interval it is bound to.
+  const auto selected{ selectedPanelInterval () };
   if (selected)
     {
       populateIntervalPanel (selected.value ());

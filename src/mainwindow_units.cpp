@@ -117,8 +117,8 @@ void MainWindowUI::onCapacityChanged (int value)
  *       the existing intervals after confirmation (declining reverts the
  *       combo); the selection is cleared, the dirty state is marked, the
  *       model and view are refreshed, the capacity spinbox is rebound, the
- *       intensity unit combo is rebuilt, and the sub-interval input is reset
- *       to the default intensity (it belonged to the old basis' units).
+ *       intensity unit combo is rebuilt, and the sub-interval panels are
+ *       cleared (the erased intervals belonged to the old basis' units).
  */
 void MainWindowUI::onWorkoutTypeChanged ()
 {
@@ -148,8 +148,8 @@ void MainWindowUI::onWorkoutTypeChanged ()
   refreshModelAndView ();
   rebindCapacitySpinbox ();
   populateIntensityUnitBox ();
-  // The sub-interval input belonged to the old basis' units; reset it.
-  m_subIntervalIntensity->setValue (defaultIntensity);
+  // The old basis' intervals are gone, so any sub-interval panels are stale.
+  populateSubIntervalPanels (nullptr);
 }
 
 /**
@@ -253,9 +253,8 @@ void MainWindowUI::populateIntensityUnitBox ()
 /**
  * @brief Updates the intensity spinboxes' unit suffixes.
  *
- * @post The low and high target spinboxes and the sub-interval intensity
- *       spinbox show the unit combo's current text as suffix, when those
- *       widgets exist.
+ * @post The low and high target spinboxes and every sub-interval panel's low
+ *       and high target inputs show the unit combo's current text as suffix.
  */
 void MainWindowUI::updateIntensitySuffixes ()
 {
@@ -268,9 +267,10 @@ void MainWindowUI::updateIntensitySuffixes ()
     {
       m_intensityValueHigh->setSuffix (" " + unitText);
     }
-  if (m_subIntervalIntensity != nullptr)
+  for (auto &panel : m_subIntervalPanels)
     {
-      m_subIntervalIntensity->setSuffix (" " + unitText);
+      panel.low->setSuffix (" " + unitText);
+      panel.high->setSuffix (" " + unitText);
     }
 }
 
@@ -294,8 +294,9 @@ std::optional<Workouts::IntensityUnit> MainWindowUI::currentIntensityUnit ()
  * @brief Handles a user intensity unit change.
  *
  * @post The intensity suffixes are refreshed; when the combo carries a unit,
- *       the selected interval's intensity and the sub-interval input are
- *       converted to it, and m_previousIntensityUnit tracks the new unit.
+ *       the selected interval's intensity is converted to it (the sub-interval
+ *       panels are rebuilt and re-displayed in the new unit through the
+ *       re-selection), and m_previousIntensityUnit tracks the new unit.
  */
 void MainWindowUI::onIntensityUnitChanged ()
 {
@@ -306,24 +307,24 @@ void MainWindowUI::onIntensityUnitChanged ()
       return;
     }
   convertSelectedIntensityToUnit (*unit);
-  convertSubIntensityInputToUnit (*unit);
   m_previousIntensityUnit = *unit;
 }
 
 /**
- * @brief Converts the selected interval's intensity to a new unit.
+ * @brief Converts the panel interval's intensity to a new unit.
  *
  * @param unit The unit to convert the interval's intensity to.
- * @post Without a selection or without a convertible intensity nothing
- *       changes. Otherwise the low and high targets are converted via the
- *       workoutlib getters, clamped to the spinbox range, written back to
- *       the model in the new unit, the dirty state is marked, the model and
- *       view are refreshed, and the interval's tree row is re-selected.
+ * @post Without a resolvable panel interval or without a convertible
+ *       intensity nothing changes. Otherwise the low and high targets are
+ *       converted via the workoutlib getters, clamped to the spinbox range,
+ *       written back to the model in the new unit, the dirty state is marked,
+ *       the model and view are refreshed, and the interval's tree row is
+ *       re-selected (rebuilding the panels in the new unit).
  */
 void
 MainWindowUI::convertSelectedIntensityToUnit (Workouts::IntensityUnit unit)
 {
-  const auto selected{ selectedInterval () };
+  const auto selected{ selectedPanelInterval () };
   if (!selected)
     {
       return;
@@ -354,32 +355,6 @@ MainWindowUI::convertSelectedIntensityToUnit (Workouts::IntensityUnit unit)
   markDirty ();
   refreshModelAndView ();
   selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
-}
-
-/**
- * @brief Converts the sub-interval input value from the previous unit.
- *
- * @param unit The unit to convert the input value to.
- * @post No write-back path: the input only feeds addSubIntervalAction. When
- *       the conversion fails the input is unchanged; otherwise it is clamped
- *       to the spinbox range.
- */
-void
-MainWindowUI::convertSubIntensityInputToUnit (Workouts::IntensityUnit unit)
-{
-  auto intensity = Workouts::Intensity{
-    Workouts::IntensityPair{
-        static_cast<std::uint16_t> (m_subIntervalIntensity->value ()),
-        static_cast<std::uint16_t> (m_subIntervalIntensity->value ()) },
-    m_previousIntensityUnit
-  };
-  const auto converted{ convertIntensityToUnit (intensity, unit) };
-  if (!converted)
-    {
-      return;
-    }
-  m_subIntervalIntensity->setValue (
-      std::clamp<int> (static_cast<int> (*converted), 1, intensityMaxValue));
 }
 
 /**
@@ -419,24 +394,27 @@ MainWindowUI::convertIntensityToUnit (Workouts::Intensity &intensity,
 /**
  * @brief Switches the duration display unit between seconds and minutes.
  *
- * @post The duration and sub-interval spinboxes are reconfigured (range,
- *       decimals, suffix) and their shown values are converted (45 s <->
- *       0.75 min); the model always stores seconds. The plot's time axis
- *       follows the new unit.
+ * @post The duration spinbox and every sub-interval panel's duration spinbox
+ * are reconfigured (range, decimals, suffix) and their shown values are
+ *       converted (45 s <-> 0.75 min); the model always stores seconds. The
+ *       plot's time axis follows the new unit.
  */
 void MainWindowUI::onDurationUnitChanged ()
 {
   const bool inMinutes{ durationInMinutes () };
   const double previousDuration{ m_durationValue->value () };
-  const double previousSubDuration{ m_subIntervalDuration->value () };
   m_populatingFields = true;
   configureDurationSpinbox (*m_durationValue, inMinutes);
-  configureDurationSpinbox (*m_subIntervalDuration, inMinutes);
   m_durationValue->setValue (inMinutes ? previousDuration / secondsPerMinute
                                        : previousDuration * secondsPerMinute);
-  m_subIntervalDuration->setValue (
-      inMinutes ? previousSubDuration / secondsPerMinute
-                : previousSubDuration * secondsPerMinute);
+  for (auto &panel : m_subIntervalPanels)
+    {
+      const double previousSubDuration{ panel.duration->value () };
+      configureDurationSpinbox (*panel.duration, inMinutes);
+      panel.duration->setValue (inMinutes
+                                    ? previousSubDuration / secondsPerMinute
+                                    : previousSubDuration * secondsPerMinute);
+    }
   m_populatingFields = false;
   m_workoutView->setTimeAxisInMinutes (inMinutes);
 }

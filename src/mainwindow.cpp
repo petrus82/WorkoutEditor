@@ -526,10 +526,10 @@ QFrame *MainWindowUI::workoutPanel ()
  * @brief Builds the interval properties panel.
  *
  * @return The frame holding the low and high intensity target spinboxes, the
- *         duration spinbox, the sub-interval group (inputs, list, add/remove
- *         buttons) and the repeat group (boundary combos, times spinbox, list,
- *         add/remove buttons), all wired to their handlers; sections are kept
- *         at the top.
+ *         duration spinbox, the sub-interval group (one editable panel per
+ *         sub-interval plus an add button) and the repeat group (boundary
+ *         combos, times spinbox, list, add/remove buttons), all wired to their
+ *         handlers; sections are kept at the top.
  */
 QFrame *MainWindowUI::intervalPanel ()
 {
@@ -599,45 +599,52 @@ QFrame *MainWindowUI::intervalPanel ()
       = getQtObjectPtr<QGroupBox> (tr ("Sub-intervals"), intervalFrame);
   auto *subIntervalLayout = getQtObjectPtr<QGridLayout> (subIntervalGroup);
 
-  auto *subIntervalIntensity = getQtObjectPtr<QSpinBox> (subIntervalGroup);
-  m_subIntervalIntensity = subIntervalIntensity;
-  subIntervalIntensity->setRange (1, intensityMaxValue);
-  subIntervalIntensity->setSuffix (" " + m_intensityUnitBox->currentText ());
-  // Sub-intervals default to the standard intensity (100 in the current
-  // unit, percent FTP by default).
-  subIntervalIntensity->setValue (defaultIntensity);
-  subIntervalLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Intensity")), 0,
-                                0);
-  subIntervalLayout->addWidget (subIntervalIntensity, 0, 1);
+  // One editable panel per sub-interval is stacked in the container; the
+  // panels are rebuilt from the selected interval's sub-intervals whenever the
+  // selection changes. The whole interval panel scrolls when its content
+  // outgrows the visible area, so the stack itself is neither scrolled nor
+  // capped here. With no sub-intervals the container is empty and only the Add
+  // button is visible.
+  m_subIntervalPanelContainer = getQtObjectPtr<QWidget> (subIntervalGroup);
+  m_subIntervalPanelLayout
+      = getQtObjectPtr<QVBoxLayout> (m_subIntervalPanelContainer);
+  // Zero margins so the stacked panels stretch to the group's full width,
+  // exactly like the add button's prototype frame: both the panels and the
+  // prototype inset their glyph buttons by the same groupBoxMargins, so the
+  // buttons render at the same width.
+  m_subIntervalPanelLayout->setContentsMargins (0, 0, 0, 0);
+  subIntervalLayout->addWidget (m_subIntervalPanelContainer, 0, 0);
 
-  auto *subIntervalDuration
-      = getQtObjectPtr<QDoubleSpinBox> (subIntervalGroup);
-  m_subIntervalDuration = subIntervalDuration;
-  configureDurationSpinbox (*subIntervalDuration, durationInMinutes ());
-  // Sub-intervals default to one minute (60 s in the current unit).
-  subIntervalDuration->setValue (defaultDurationValue ());
-  subIntervalLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Duration")), 1,
-                                0);
-  subIntervalLayout->addWidget (subIntervalDuration, 1, 1);
+  // Full-width spacer between the sub-interval stack and the Add button: it
+  // marks the Add button as belonging to the interval rather than to the
+  // sub-interval frame above it. It stretches to the grid's full width.
+  // QLayout::addItem takes ownership of the item it is given; QSpacerItem is
+  // not a QObject, so it cannot go through getQtObjectPtr, hence this
+  // justified suppression.
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+  auto *stackSpacer
+      = new QSpacerItem (subIntervalSpacerHeight, subIntervalSpacerHeight,
+                         QSizePolicy::MinimumExpanding, QSizePolicy::Fixed);
+  subIntervalLayout->addItem (stackSpacer, 1, 0);
 
-  auto *addSubIntervalButton
-      = getQtObjectPtr<QPushButton> (tr ("&Add"), subIntervalGroup);
+  // The add button lives in a prototype sub-interval frame: carrying the same
+  // frame styling as each sub-interval panel gives the button the same visual
+  // standing as the panels' remove buttons and marks it as creating the next
+  // sub-interval. The glyph-only plain plus character stands in for a word
+  // label and spans the frame's full width.
+  auto *addSubIntervalFrame = getQtObjectPtr<QFrame> (subIntervalGroup);
+  addSubIntervalFrame->setObjectName ("subIntervalPanelFrame");
+  addSubIntervalFrame->setFrameShape (QFrame::NoFrame);
+  auto *addFrameLayout = getQtObjectPtr<QGridLayout> (addSubIntervalFrame);
+  addFrameLayout->setContentsMargins (groupBoxMargins);
+  auto *addSubIntervalButton = getQtObjectPtr<QPushButton> (
+      QStringLiteral ("+"), addSubIntervalFrame);
   m_addSubIntervalButton = addSubIntervalButton;
   QObject::connect (addSubIntervalButton, &QPushButton::clicked, this,
                     &MainWindowUI::addSubIntervalAction);
-  subIntervalLayout->addWidget (addSubIntervalButton, 2, 0);
-  auto *removeSubIntervalButton
-      = getQtObjectPtr<QPushButton> (tr ("&Remove"), subIntervalGroup);
-  m_removeSubIntervalButton = removeSubIntervalButton;
-  removeSubIntervalButton->setEnabled (false);
-  QObject::connect (removeSubIntervalButton, &QPushButton::clicked, this,
-                    &MainWindowUI::removeSubIntervalAction);
-  subIntervalLayout->addWidget (removeSubIntervalButton, 2, 1);
-  m_subIntervalList = getQtObjectPtr<QListView> (subIntervalGroup);
-  m_subIntervalListModel
-      = getQtObjectPtr<QStandardItemModel> (m_subIntervalList);
-  m_subIntervalList->setModel (m_subIntervalListModel);
-  subIntervalLayout->addWidget (m_subIntervalList, 3, 0, 1, 2);
+  addFrameLayout->addWidget (addSubIntervalButton, 0, 0);
+  subIntervalLayout->addWidget (addSubIntervalFrame, 2, 0);
+
   intervalLayout->addWidget (subIntervalGroup);
 
   auto *repeatGroup
@@ -693,14 +700,28 @@ QFrame *MainWindowUI::intervalPanel ()
  *        views.
  *
  * @post The splitter's third pane holds the panel stack, initially showing
- *       the welcome view until a selection switches it.
+ *       the welcome view until a selection switches it. The interval panel is
+ *       hosted in a scroll area: when its content (sub-interval stack,
+ * repeats) outgrows the visible area a vertical scrollbar appears instead of
+ * the panel clipping the controls or forcing the window taller.
  */
 void MainWindowUI::createRightPanel ()
 {
   m_rightPanelStack = getQtObjectPtr<QStackedWidget> (m_splitter);
   m_rightPanelStack->addWidget (initialView ());
   m_rightPanelStack->addWidget (workoutPanel ());
-  m_rightPanelStack->addWidget (intervalPanel ());
+
+  m_intervalPanelScrollArea = getQtObjectPtr<QScrollArea> ();
+  m_intervalPanelScrollArea->setObjectName ("intervalPanelScrollArea");
+  m_intervalPanelScrollArea->setFrameShape (QFrame::NoFrame);
+  m_intervalPanelScrollArea->setWidgetResizable (true);
+  m_intervalPanelScrollArea->setVerticalScrollBarPolicy (
+      Qt::ScrollBarAsNeeded);
+  m_intervalPanelScrollArea->setHorizontalScrollBarPolicy (
+      Qt::ScrollBarAlwaysOff);
+  m_intervalPanelScrollArea->setWidget (intervalPanel ());
+  m_rightPanelStack->addWidget (m_intervalPanelScrollArea);
+
   m_rightPanelStack->setCurrentIndex (initialViewIndex);
   m_splitter->addWidget (m_rightPanelStack);
 }

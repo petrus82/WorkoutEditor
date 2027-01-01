@@ -269,7 +269,12 @@ private:
 
   void selectTopLevelRow (std::size_t row);
 
-  void populateIntervalPanel (Workouts::Interval *interval);
+  // Fills the interval panel from @p interval. The top-level target spinboxes
+  // show the interval's targets; @p highlightSubIndex, when it resolves to one
+  // of the interval's sub-intervals, highlights that sub-interval's frame.
+  void populateIntervalPanel (Workouts::Interval *interval,
+                              std::optional<std::size_t> highlightSubIndex
+                              = std::nullopt);
 
   // Fills the workout panel from the workout: name, notes and the
   // statistics labels. The guard keeps textChanged from writing the
@@ -292,8 +297,14 @@ private:
   // Formats a duration as HH:MM:SS, the format the statistics labels use.
   static QString formatDuration (std::chrono::seconds duration);
 
-  // Lists the selected interval's sub-intervals in the panel's list view.
-  void populateSubIntervalList (const Workouts::Interval *interval);
+  // Rebuilds the sub-interval panels: one editable panel (a QFrame with
+  // low/high/duration spinboxes and a remove button) per sub-interval of
+  // @p interval, stacked above the group's persistent Add button. A null
+  // interval clears the panels. @p highlightSubIndex, when it resolves to one
+  // of the sub-intervals, marks that sub-interval's frame as selected.
+  void populateSubIntervalPanels (const Workouts::Interval *interval,
+                                  std::optional<std::size_t> highlightSubIndex
+                                  = std::nullopt);
 
   // Populates the repeat boundary combos: the parent interval is always a
   // valid anchor (index -1), followed by one entry per sub-interval. The
@@ -313,6 +324,26 @@ private:
   // spinbox shows the repeat count. The list rows follow the workout's
   // repeat order, so the selected row is the repeat's index.
   void onRepeatListSelectionChanged ();
+
+  // Writes a sub-interval panel's low target to that sub-interval. Raising the
+  // low value above the panel's high value raises the high value with it, so
+  // the high target never falls below the low one. @p index is the
+  // sub-interval's index within the selected interval's sub-intervals.
+  void onSubIntervalPanelLowChanged (std::size_t index, int value);
+
+  // Writes a sub-interval panel's high target to that sub-interval. Lowering
+  // the high value below the panel's low value lowers the low value with it,
+  // so the high target never falls below the low one. @p index is the
+  // sub-interval's index within the selected interval's sub-intervals.
+  void onSubIntervalPanelHighChanged (std::size_t index, int value);
+
+  // Writes a sub-interval panel's duration to that sub-interval. @p index is
+  // the sub-interval's index within the selected interval's sub-intervals.
+  void onSubIntervalPanelDurationChanged (std::size_t index, double value);
+
+  // Removes the sub-interval at @p index from the selected interval and
+  // rebuilds the sub-interval panels.
+  void removeSubIntervalPanelAction (std::size_t index);
 
   // Selects the combo item carrying the repeat's boundary anchor. An anchor
   // missing from the combos (a sub-interval removed after the repeat was
@@ -355,16 +386,26 @@ private:
   // the workoutlib getters and writes the converted value back.
   void convertSelectedIntensityToUnit (Workouts::IntensityUnit unit);
 
-  // Converts the sub-interval input value from the previous unit (no
-  // write-back path: it only feeds addSubIntervalAction).
-  void convertSubIntensityInputToUnit (Workouts::IntensityUnit unit);
-
   static Workouts::uintReturn
   convertIntensityToUnit (Workouts::Intensity &intensity,
                           Workouts::IntensityUnit unit,
                           Workouts::Level level = Workouts::Level::Low);
 
   std::optional<Workouts::Interval *> selectedInterval ();
+
+  // The interval the interval panel is bound to: the top-level interval for
+  // an interval row (a selected sub-interval shows its parent's values), the
+  // owning interval for a repeat row. nullopt without a resolvable selection.
+  std::optional<Workouts::Interval *> selectedPanelInterval ();
+
+  // The path of the interval the interval panel is bound to; the
+  // sub-interval panels belong to it. Empty without a resolvable selection.
+  std::vector<std::size_t> selectedPanelPath ();
+
+  // Re-establishes the selection after a sub-interval add or remove: the
+  // previous row when it still resolves, otherwise the top-level interval's
+  // row (the previous path may have been the removed sub-interval).
+  void restoreSelectionAfterSubChange (std::vector<std::size_t> previousPath);
 
   // Writes the low target spinbox to the selected interval. Raising the low
   // value above the high spinbox raises the high value with it, so the high
@@ -401,9 +442,10 @@ private:
 
   void removeTopLevelIntervalAction ();
 
+  // Appends a sub-interval with the default targets (the standard intensity in
+  // the current unit) and the default duration to the selected interval, then
+  // rebuilds the sub-interval panels so its editable panel appears.
   void addSubIntervalAction ();
-
-  void removeSubIntervalAction ();
 
   // Adds the repeat configured in the panel (Begin, End, Times) to the
   // selected interval. The boundary anchors come from the combos' item
@@ -415,6 +457,14 @@ private:
   void removeRepeatAction ();
 
   void refreshModelAndView ();
+
+  // Reloads the tree model and the plot from the workout while preserving the
+  // current selection: the tree-selection signal is blocked across the reload
+  // and the selected row is restored silently, so the interval panel is not
+  // repopulated (and its sub-interval panels not rebuilt) by the refresh. Used
+  // by the sub-interval panel edits, which must not tear down the panel being
+  // edited.
+  void refreshModelAndViewPreservingSelection ();
 
 private:
   const QString frameStyleSheet = QStringLiteral (R"(
@@ -453,6 +503,16 @@ private:
           QLineEdit:focus {
               border: 1px solid palette(highlight);
           }
+
+          QFrame#subIntervalPanelFrame {
+              background-color: palette(midlight);
+              border: 1px solid palette(mid);
+              border-radius: 6px;
+          }
+
+          QFrame#subIntervalPanelFrame[selected="true"] {
+              border: 1px solid palette(highlight);
+          }
       )");
   static constexpr QMargins layoutMargin{ 16, 12, 16, 16 };
   // Margins shared by the property-panel group boxes.
@@ -473,6 +533,10 @@ private:
   static constexpr int repeatDetailSpacing{ 10 };
   // Extra height slack so the notes editor shows two full text lines.
   static constexpr int notesPadding{ 12 };
+  // Height of the full-width spacer between the sub-interval stack and the Add
+  // button, marking the Add button as belonging to the interval rather than to
+  // the sub-interval frame above it.
+  static constexpr int subIntervalSpacerHeight{ 12 };
   static constexpr int leftPanelWidth{ 260 };
   static constexpr int centerPanelWidth{ 900 };
   static constexpr int rightPanelWidth{ 310 };
@@ -502,9 +566,25 @@ private:
   Workout m_workout;
   QString m_fileName;
 
+  // The widgets of one sub-interval panel: the QFrame hosting them, its low
+  // and high target inputs, its duration input and its remove button. One
+  // panel exists per sub-interval (see m_subIntervalPanels).
+  struct SubIntervalPanel
+  {
+    QFrame *frame{ nullptr };
+    QSpinBox *low{ nullptr };
+    QSpinBox *high{ nullptr };
+    QDoubleSpinBox *duration{ nullptr };
+    QPushButton *remove{ nullptr };
+  };
+
   // Right-panel stack and interval-panel widgets (assigned during
   // construction; handlers only run once the window is built).
   QStackedWidget *m_rightPanelStack{ nullptr };
+  // The scroll area the interval panel is hosted in: the whole panel scrolls
+  // vertically when its content outgrows the visible area, so adding sub-
+  // intervals or repeats never forces the window taller or clips the controls.
+  QScrollArea *m_intervalPanelScrollArea{ nullptr };
   // Workout-panel widgets: name/notes fields and the statistics labels.
   QLineEdit *m_workoutNameEdit{ nullptr };
   QPlainTextEdit *m_workoutNotesEdit{ nullptr };
@@ -519,12 +599,13 @@ private:
   QSpinBox *m_intensityValueLow{ nullptr };
   QSpinBox *m_intensityValueHigh{ nullptr };
   QDoubleSpinBox *m_durationValue{ nullptr };
-  QSpinBox *m_subIntervalIntensity{ nullptr };
-  QDoubleSpinBox *m_subIntervalDuration{ nullptr };
+  // The persistent "Add" button of the sub-interval group. One editable panel
+  // per sub-interval is stacked above it, rebuilt from the selected interval's
+  // sub-intervals whenever the selection changes.
   QPushButton *m_addSubIntervalButton{ nullptr };
-  QPushButton *m_removeSubIntervalButton{ nullptr };
-  QListView *m_subIntervalList{ nullptr };
-  QStandardItemModel *m_subIntervalListModel{ nullptr };
+  QWidget *m_subIntervalPanelContainer{ nullptr };
+  QVBoxLayout *m_subIntervalPanelLayout{ nullptr };
+  std::vector<SubIntervalPanel> m_subIntervalPanels;
   QComboBox *m_repeatBegin{ nullptr };
   QComboBox *m_repeatEnd{ nullptr };
   QSpinBox *m_repeatTimes{ nullptr };
@@ -683,15 +764,36 @@ public:
 
   static QDoubleSpinBox *durationValue (MainWindowUI &window);
 
-  static QSpinBox *subIntervalIntensity (MainWindowUI &window);
-
-  static QDoubleSpinBox *subIntervalDuration (MainWindowUI &window);
-
+  // The sub-interval group's persistent Add button.
   static QPushButton *addSubIntervalButton (MainWindowUI &window);
 
-  static QPushButton *removeSubIntervalButton (MainWindowUI &window);
+  // The number of sub-interval panels currently stacked in the group.
+  static int subIntervalPanelCount (MainWindowUI &window);
 
-  static QListView *subIntervalList (MainWindowUI &window);
+  // The widgets of the sub-interval panel at @p index; nullptr when there is
+  // no panel at that index.
+  static QSpinBox *subIntervalPanelLow (MainWindowUI &window,
+                                        std::size_t index);
+
+  static QSpinBox *subIntervalPanelHigh (MainWindowUI &window,
+                                         std::size_t index);
+
+  static QDoubleSpinBox *subIntervalPanelDuration (MainWindowUI &window,
+                                                   std::size_t index);
+
+  static QPushButton *subIntervalPanelRemoveButton (MainWindowUI &window,
+                                                    std::size_t index);
+
+  // The QFrame of the sub-interval panel at @p index; nullptr when there is
+  // no panel at that index.
+  static QFrame *subIntervalPanelFrame (MainWindowUI &window,
+                                        std::size_t index);
+
+  // The container the sub-interval panels are stacked in.
+  static QWidget *subIntervalPanelContainer (MainWindowUI &window);
+
+  // The scroll area the interval panel is hosted in.
+  static QScrollArea *intervalPanelScrollArea (MainWindowUI &window);
 
   static QComboBox *repeatBegin (MainWindowUI &window);
 

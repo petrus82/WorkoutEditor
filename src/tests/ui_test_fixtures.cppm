@@ -300,11 +300,27 @@ public:
   QSpinBox *intensityValueLow () noexcept;
   QSpinBox *intensityValueHigh () noexcept;
   QDoubleSpinBox *durationValue () noexcept;
-  QSpinBox *subIntervalIntensity () noexcept;
-  QDoubleSpinBox *subIntervalDuration () noexcept;
   QPushButton *addSubIntervalButton () noexcept;
-  QPushButton *removeSubIntervalButton () noexcept;
-  QListView *subIntervalList () noexcept;
+
+  // The number of sub-interval panels stacked in the sub-interval group.
+  int subIntervalPanelCount () noexcept;
+
+  // The widgets of the sub-interval panel at @p index; nullptr when no panel
+  // exists at that index.
+  QSpinBox *subIntervalPanelLow (std::size_t index) noexcept;
+  QSpinBox *subIntervalPanelHigh (std::size_t index) noexcept;
+  QDoubleSpinBox *subIntervalPanelDuration (std::size_t index) noexcept;
+  QPushButton *subIntervalPanelRemoveButton (std::size_t index) noexcept;
+
+  // The QFrame of the sub-interval panel at @p index; nullptr when no panel
+  // exists at that index.
+  QFrame *subIntervalPanelFrame (std::size_t index) noexcept;
+
+  // The container the sub-interval panels are stacked in.
+  QWidget *subIntervalPanelContainer () noexcept;
+
+  // The scroll area the interval panel is hosted in.
+  QScrollArea *intervalPanelScrollArea () noexcept;
   QComboBox *repeatBegin () noexcept;
   QComboBox *repeatEnd () noexcept;
   QSpinBox *repeatTimes () noexcept;

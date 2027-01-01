@@ -46,10 +46,6 @@ const constexpr double roundedDuration{ 20.0 };
 const constexpr int ftpLowTarget{ 250 };
 const constexpr int ftpHighTarget{ 300 };
 
-// Sub-interval button test.
-const constexpr int subAddIntensity{ 110 };
-const constexpr int subAddDuration{ 25 };
-
 // Signal test: the two emissions sum to this.
 const constexpr int emissionSum{ 5 };
 
@@ -66,6 +62,11 @@ const constexpr std::uint16_t zoneAboveRange{ 8 };
 const constexpr int topIntervalOnePowerZone{ 1 };
 const constexpr int subIntervalOneDisplayedPercentFtp{ 55 };
 const constexpr double subIntervalDurationMinutes{ 0.5 }; // 30 s
+// Interval zero (100-200 W at FTP 200 W) displays as 50 %FTP and its 60 s
+// duration as 1.00 min; selecting its sub-interval row keeps the top-level
+// boxes on the parent's values while the sub-interval's frame shows its own.
+const constexpr int intervalZeroDisplayedLowPercentFtp{ 50 };
+const constexpr double intervalZeroDurationMinutes{ 1.0 };
 const constexpr int editedPercentFtp{ 60 };
 const constexpr std::uint16_t editedPercentFtpWatts{ 120 };
 
@@ -669,18 +670,33 @@ void registerUiTests ()
           checks.checkEq (MainWindowUITests::durationValue (window)->value (),
                           durationInMinutes, "duration populated");
 
-          // Sub-interval row {0, 0}: subAbsLower-subAbsUpper /
-          // intervalOneSubSeconds. 110 W is 55 %FTP and 30 s is 0.5 min.
+          // Sub-interval row {0, 0}: the top-level boxes stay on the parent's
+          // values (100-200 W -> 50 %FTP, 60 s -> 1.00 min), while the
+          // sub-interval's own frame shows its targets (110 W -> 55 %FTP,
+          // 30 s -> 0.5 min).
           selectRow (*tree, model->index (0, 0, intervalIndex (*model, 0)));
           checks.checkEq (MainWindowUITests::selectedPath (window),
                           (std::vector<std::size_t>{ 0, 0 }),
                           "sub interval path");
           checks.checkEq (
               MainWindowUITests::intensityValueLow (window)->value (),
-              subIntervalOneDisplayedPercentFtp, "sub intensity populated");
+              intervalZeroDisplayedLowPercentFtp, "parent low populated");
           checks.checkEq (MainWindowUITests::durationValue (window)->value (),
+                          intervalZeroDurationMinutes,
+                          "parent duration populated");
+          auto *subFrameLow
+              = MainWindowUITests::subIntervalPanelLow (window, 0);
+          auto *subFrameDuration
+              = MainWindowUITests::subIntervalPanelDuration (window, 0);
+          checks.requireTrue (subFrameLow != nullptr
+                                  && subFrameDuration != nullptr,
+                              "the sub-interval's frame controls exist");
+          checks.checkEq (subFrameLow->value (),
+                          subIntervalOneDisplayedPercentFtp,
+                          "sub frame low populated");
+          checks.checkEq (subFrameDuration->value (),
                           subIntervalDurationMinutes,
-                          "sub duration populated");
+                          "sub frame duration populated");
 
           // Repeat row: every editing control disabled.
           selectRow (*tree, model->index (0, 0, intervalIndex (*model, 1)));
@@ -689,10 +705,6 @@ void registerUiTests ()
           checks.checkTrue (
               !MainWindowUITests::addSubIntervalButton (window)->isEnabled (),
               "add sub disabled on repeat row");
-          checks.checkTrue (
-              !MainWindowUITests::removeSubIntervalButton (window)
-                   ->isEnabled (),
-              "remove sub disabled on repeat row");
           checks.checkTrue (
               !MainWindowUITests::removeIntervalAction (window)->isEnabled (),
               "remove interval disabled on repeat row");
@@ -729,10 +741,6 @@ void registerUiTests ()
           checks.checkTrue (
               !MainWindowUITests::addSubIntervalButton (window)->isEnabled (),
               "add sub disabled on workout node");
-          checks.checkTrue (
-              !MainWindowUITests::removeSubIntervalButton (window)
-                   ->isEnabled (),
-              "remove sub disabled on workout node");
           checks.checkTrue (
               !MainWindowUITests::removeIntervalAction (window)->isEnabled (),
               "remove interval disabled on workout node");
@@ -910,20 +918,16 @@ void registerUiTests ()
           checks.checkTrue (MainWindowUITests::selectedPath (window).empty (),
                             "selection cleared after remove");
 
-          // Sub-interval add on interval 0 (one sub-interval).
+          // Sub-interval add/remove via the parent's panels. Interval 0 starts
+          // with one sub-interval, so selecting it shows one panel.
           selectRow (*tree, intervalIndex (*model, 0));
           checks.checkTrue (
               MainWindowUITests::addSubIntervalButton (window)->isEnabled (),
               "add sub enabled for interval");
-          checks.checkTrue (
-              !MainWindowUITests::removeSubIntervalButton (window)
-                   ->isEnabled (),
-              "remove sub disabled at top level");
+          checks.checkEq (MainWindowUITests::subIntervalPanelCount (window), 1,
+                          "the existing sub-interval shows one panel");
 
-          MainWindowUITests::subIntervalIntensity (window)->setValue (
-              subAddIntensity);
-          MainWindowUITests::subIntervalDuration (window)->setValue (
-              subAddDuration);
+          // Add appends a sub-interval with the defaults and shows its panel.
           MainWindowUITests::addSubIntervalButton (window)->click ();
 
           const auto &intervals
@@ -932,26 +936,38 @@ void registerUiTests ()
                           "sub-interval added");
           checks.checkEq (model->rowCount (intervalIndex (*model, 0)), 2,
                           "tree rows grew");
+          checks.checkEq (MainWindowUITests::subIntervalPanelCount (window), 2,
+                          "both sub-intervals show panels");
 
-          // Select the new sub-interval {0, 1} and remove it.
+          // Selecting the new sub-interval's row makes it the selection; the
+          // top-level interval remove action is disabled for a sub row.
           selectRow (*tree, model->index (1, 0, intervalIndex (*model, 0)));
           checks.checkEq (MainWindowUITests::selectedPath (window),
                           (std::vector<std::size_t>{ 0, 1 }),
                           "sub row selected");
-          checks.checkTrue (MainWindowUITests::removeSubIntervalButton (window)
-                                ->isEnabled (),
-                            "remove sub enabled for sub row");
           checks.checkTrue (!removeIntervalAction->isEnabled (),
                             "remove interval disabled for sub row");
-          MainWindowUITests::removeSubIntervalButton (window)->click ();
+
+          // Re-select the parent and remove the second sub-interval through
+          // its panel's remove button; the parent stays selected and its
+          // panels rebuild without the removed one.
+          selectRow (*tree, intervalIndex (*model, 0));
+          auto *panelRemoveButton
+              = MainWindowUITests::subIntervalPanelRemoveButton (window, 1);
+          checks.requireTrue (panelRemoveButton != nullptr,
+                              "the second panel's remove button exists");
+          panelRemoveButton->click ();
 
           const auto intervalsAfterRemoval
               = MainWindowUITests::workout (window)->getIntervals ();
           checks.checkEq (
               (*intervalsAfterRemoval.begin ()).getSubIntervals ().size (), 1,
               "sub-interval removed");
-          checks.checkTrue (MainWindowUITests::selectedPath (window).empty (),
-                            "selection cleared after sub remove");
+          checks.checkEq (MainWindowUITests::selectedPath (window),
+                          (std::vector<std::size_t>{ 0 }),
+                          "the parent stays selected after the remove");
+          checks.checkEq (MainWindowUITests::subIntervalPanelCount (window), 1,
+                          "the panels rebuild without the removed sub");
         });
 
   // Custom Signal emission only; Qt's own connection lifetime is not an
@@ -1687,15 +1703,6 @@ void registerWorkoutUnitTests ()
               *intensityBox, Workouts::IntensityUnit::Watts));
           checks.checkEq (intensitySpin->value (), editedPercentFtpWatts,
                           "60 %FTP displays as 120 W");
-
-          // The sub-interval input converts too: 100 W -> 50 %FTP.
-          auto *subIntensitySpin
-              = MainWindowUITests::subIntervalIntensity (window);
-          subIntensitySpin->setValue (PowerValues::absLower);
-          intensityBox->setCurrentIndex (intensityUnitIndex (
-              *intensityBox, Workouts::IntensityUnit::PercentFTP));
-          checks.checkEq (subIntensitySpin->value (), PowerValues::relLower,
-                          "sub-interval input converts to %FTP");
         });
 
   registry.add ("mainwindow.intensitySpinboxClearAndRetype",

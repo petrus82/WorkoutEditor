@@ -697,11 +697,19 @@ void registerFileWorkflowTests ()
                              });
           editEnablesSave ("a sub-interval added", [&fixture]
                              { fixture.addSubIntervalButton ()->click (); });
-          checks.requireTrue (fixture.selectInterval ({ 0, 0 }),
-                              "sub-interval selected for removal");
-          editEnablesSave (
-              "a sub-interval removed",
-              [&fixture] { fixture.removeSubIntervalButton ()->click (); });
+          checks.requireTrue (fixture.selectInterval ({ 0 }),
+                              "parent selected for sub-interval removal");
+          editEnablesSave ("a sub-interval removed",
+                           [&fixture, &checks]
+                             {
+                               auto *removeButton{
+                                 fixture.subIntervalPanelRemoveButton (0),
+                               };
+                               checks.requireNotNull (
+                                   removeButton,
+                                   "sub-interval panel remove button exists");
+                               removeButton->click ();
+                             });
           checks.requireTrue (fixture.selectInterval ({ 0 }),
                               "interval selected for a repeat");
           editEnablesSave ("a repeat added", [&fixture]

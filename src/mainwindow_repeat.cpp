@@ -84,7 +84,7 @@ bool MainWindowUI::hasRepeatSelection () const
 /**
  * @brief Mirrors the selected repeat row into the panel controls.
  *
- * @post When an interval is selected and a repeat row is selected, the
+ * @post When the panel's interval resolves and a repeat row is selected, the
  *       boundary combos and times spinbox mirror that repeat's anchors and
  *       count; the list rows follow the workout's repeat order, so the
  *       selected row is the repeat's index. The button states are refreshed
@@ -92,7 +92,7 @@ bool MainWindowUI::hasRepeatSelection () const
  */
 void MainWindowUI::onRepeatListSelectionChanged ()
 {
-  const auto selected{ selectedInterval () };
+  const auto selected{ selectedPanelInterval () };
   if (selected && hasRepeatSelection ())
     {
       const auto *selection{ m_repeatList->selectionModel () };
@@ -138,20 +138,20 @@ void MainWindowUI::applyRepeatToControls (const Workouts::Repeat &repeat)
 }
 
 /**
- * @brief Adds the panel-configured repeat to the selected interval.
+ * @brief Adds the panel-configured repeat to the panel's interval.
  *
- * @post Without a selection nothing happens. The boundary anchors come from
- *       the combos' item data: -1 is the parent interval, 0.. are
- *       sub-interval indices. A begin above end would make the library
+ * @post Without a resolvable panel interval nothing happens. The boundary
+ *       anchors come from the combos' item data: -1 is the parent interval,
+ *       0.. are sub-interval indices. A begin above end would make the library
  *       throw, so such a selection is ignored (the combos only offer anchors
  *       within the interval's sub-interval range). Otherwise the repeat is
- *       added, the dirty state is marked, the model and view are refreshed,
- *       and the interval is re-selected so the panel reflects the new
- *       repeat.
+ *       added to the panel's interval, the dirty state is marked, the model
+ *       and view are refreshed, and the interval is re-selected so the panel
+ *       reflects the new repeat.
  */
 void MainWindowUI::addRepeatAction ()
 {
-  const auto selected{ selectedInterval () };
+  const auto selected{ selectedPanelInterval () };
   if (!selected)
     {
       return;
@@ -181,16 +181,16 @@ void MainWindowUI::addRepeatAction ()
 /**
  * @brief Removes the repeat selected in the panel's repeat list.
  *
- * @post Without a selection or a repeat list selection nothing happens.
- *       The list rows follow the workout's repeat order, so the row is the
- *       repeat's index; removeRepeat throws on an invalid index and the
- *       bounds check rules that out. On removal the dirty state is marked,
- *       the model and view are refreshed, and the interval is re-selected so
- *       the panel reflects the removal.
+ * @post Without a resolvable panel interval or a repeat list selection
+ *       nothing happens. The list rows follow the workout's repeat order, so
+ *       the row is the repeat's index; removeRepeat throws on an invalid index
+ *       and the bounds check rules that out. On removal the dirty state is
+ *       marked, the model and view are refreshed, and the interval is
+ *       re-selected so the panel reflects the removal.
  */
 void MainWindowUI::removeRepeatAction ()
 {
-  const auto selected{ selectedInterval () };
+  const auto selected{ selectedPanelInterval () };
   if (!selected)
     {
       return;

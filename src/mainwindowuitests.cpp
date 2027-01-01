@@ -231,26 +231,6 @@ QDoubleSpinBox *MainWindowUITests::durationValue (MainWindowUI &window)
 { return window.m_durationValue; }
 
 /**
- * @brief Test-only observability accessor: the sub-interval intensity input.
- *
- * @param window The window to observe.
- * @return The sub-interval group's intensity spinbox; assigned during
- *         construction.
- */
-QSpinBox *MainWindowUITests::subIntervalIntensity (MainWindowUI &window)
-{ return window.m_subIntervalIntensity; }
-
-/**
- * @brief Test-only observability accessor: the sub-interval duration input.
- *
- * @param window The window to observe.
- * @return The sub-interval group's duration spinbox; assigned during
- *         construction.
- */
-QDoubleSpinBox *MainWindowUITests::subIntervalDuration (MainWindowUI &window)
-{ return window.m_subIntervalDuration; }
-
-/**
  * @brief Test-only observability accessor: the sub-interval add button.
  *
  * @param window The window to observe.
@@ -260,23 +240,121 @@ QPushButton *MainWindowUITests::addSubIntervalButton (MainWindowUI &window)
 { return window.m_addSubIntervalButton; }
 
 /**
- * @brief Test-only observability accessor: the sub-interval remove button.
+ * @brief Test-only observability accessor: the sub-interval panel count.
  *
  * @param window The window to observe.
- * @return The sub-interval group's Remove button; assigned during
- *         construction.
+ * @return The number of sub-interval panels stacked in the group.
  */
-QPushButton *MainWindowUITests::removeSubIntervalButton (MainWindowUI &window)
-{ return window.m_removeSubIntervalButton; }
+int MainWindowUITests::subIntervalPanelCount (MainWindowUI &window)
+{ return static_cast<int> (window.m_subIntervalPanels.size ()); }
 
 /**
- * @brief Test-only observability accessor: the sub-interval list view.
+ * @brief Test-only observability accessor: a sub-interval panel's low input.
  *
  * @param window The window to observe.
- * @return The sub-interval group's list view; assigned during construction.
+ * @param index The sub-interval's index within the selected interval's
+ *        sub-intervals.
+ * @return The panel's low target spinbox, or nullptr when no panel exists at
+ *         @p index.
  */
-QListView *MainWindowUITests::subIntervalList (MainWindowUI &window)
-{ return window.m_subIntervalList; }
+QSpinBox *MainWindowUITests::subIntervalPanelLow (MainWindowUI &window,
+                                                  std::size_t index)
+{
+  return index < window.m_subIntervalPanels.size ()
+             ? window.m_subIntervalPanels.at (index).low
+             : nullptr;
+}
+
+/**
+ * @brief Test-only observability accessor: a sub-interval panel's high input.
+ *
+ * @param window The window to observe.
+ * @param index The sub-interval's index within the selected interval's
+ *        sub-intervals.
+ * @return The panel's high target spinbox, or nullptr when no panel exists at
+ *         @p index.
+ */
+QSpinBox *MainWindowUITests::subIntervalPanelHigh (MainWindowUI &window,
+                                                   std::size_t index)
+{
+  return index < window.m_subIntervalPanels.size ()
+             ? window.m_subIntervalPanels.at (index).high
+             : nullptr;
+}
+
+/**
+ * @brief Test-only observability accessor: a sub-interval panel's duration
+ *        input.
+ *
+ * @param window The window to observe.
+ * @param index The sub-interval's index within the selected interval's
+ *        sub-intervals.
+ * @return The panel's duration spinbox, or nullptr when no panel exists at
+ *         @p index.
+ */
+QDoubleSpinBox *
+MainWindowUITests::subIntervalPanelDuration (MainWindowUI &window,
+                                             std::size_t index)
+{
+  return index < window.m_subIntervalPanels.size ()
+             ? window.m_subIntervalPanels.at (index).duration
+             : nullptr;
+}
+
+/**
+ * @brief Test-only observability accessor: a sub-interval panel's remove
+ *        button.
+ *
+ * @param window The window to observe.
+ * @param index The sub-interval's index within the selected interval's
+ *        sub-intervals.
+ * @return The panel's remove button, or nullptr when no panel exists at
+ *         @p index.
+ */
+QPushButton *
+MainWindowUITests::subIntervalPanelRemoveButton (MainWindowUI &window,
+                                                 std::size_t index)
+{
+  return index < window.m_subIntervalPanels.size ()
+             ? window.m_subIntervalPanels.at (index).remove
+             : nullptr;
+}
+
+/**
+ * @brief Test-only observability accessor: a sub-interval panel's frame.
+ *
+ * @param window The window to observe.
+ * @param index The sub-interval's index within the selected interval's
+ *        sub-intervals.
+ * @return The panel's QFrame, or nullptr when no panel exists at @p index.
+ */
+QFrame *MainWindowUITests::subIntervalPanelFrame (MainWindowUI &window,
+                                                  std::size_t index)
+{
+  return index < window.m_subIntervalPanels.size ()
+             ? window.m_subIntervalPanels.at (index).frame
+             : nullptr;
+}
+
+/**
+ * @brief Test-only observability accessor: the sub-interval panel container.
+ *
+ * @param window The window to observe.
+ * @return The container the sub-interval panels are stacked in; assigned
+ *         during construction.
+ */
+QWidget *MainWindowUITests::subIntervalPanelContainer (MainWindowUI &window)
+{ return window.m_subIntervalPanelContainer; }
+
+/**
+ * @brief Test-only observability accessor: the interval panel's scroll area.
+ *
+ * @param window The window to observe.
+ * @return The scroll area hosting the interval panel; assigned during
+ *         construction.
+ */
+QScrollArea *MainWindowUITests::intervalPanelScrollArea (MainWindowUI &window)
+{ return window.m_intervalPanelScrollArea; }
 
 /**
  * @brief Test-only observability accessor: the repeat Begin combo.

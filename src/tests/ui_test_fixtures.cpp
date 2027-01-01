@@ -352,22 +352,6 @@ QDoubleSpinBox *MainWindowFixture::durationValue () noexcept
 { return MainWindowUITests::durationValue (m_window); }
 
 /**
- * @brief Test-only accessor for the sub-interval intensity spin box.
- *
- * @return The sub-interval intensity editor, or null if absent.
- */
-QSpinBox *MainWindowFixture::subIntervalIntensity () noexcept
-{ return MainWindowUITests::subIntervalIntensity (m_window); }
-
-/**
- * @brief Test-only accessor for the sub-interval duration spin box.
- *
- * @return The sub-interval duration editor, or null if absent.
- */
-QDoubleSpinBox *MainWindowFixture::subIntervalDuration () noexcept
-{ return MainWindowUITests::subIntervalDuration (m_window); }
-
-/**
  * @brief Test-only accessor for the add-sub-interval button.
  *
  * @return The add button, or null if absent.
@@ -376,20 +360,85 @@ QPushButton *MainWindowFixture::addSubIntervalButton () noexcept
 { return MainWindowUITests::addSubIntervalButton (m_window); }
 
 /**
- * @brief Test-only accessor for the remove-sub-interval button.
+ * @brief Test-only accessor for the sub-interval panel count.
  *
- * @return The remove button, or null if absent.
+ * @return The number of sub-interval panels stacked in the group.
  */
-QPushButton *MainWindowFixture::removeSubIntervalButton () noexcept
-{ return MainWindowUITests::removeSubIntervalButton (m_window); }
+int MainWindowFixture::subIntervalPanelCount () noexcept
+{ return MainWindowUITests::subIntervalPanelCount (m_window); }
 
 /**
- * @brief Test-only accessor for the sub-interval list view.
+ * @brief Test-only accessor for a sub-interval panel's low target input.
  *
- * @return The sub-interval list, or null if absent.
+ * @param index The sub-interval's index within the selected interval's
+ *        sub-intervals.
+ * @return The panel's low target spinbox, or null when no panel exists at
+ *         that index.
  */
-QListView *MainWindowFixture::subIntervalList () noexcept
-{ return MainWindowUITests::subIntervalList (m_window); }
+QSpinBox *MainWindowFixture::subIntervalPanelLow (std::size_t index) noexcept
+{ return MainWindowUITests::subIntervalPanelLow (m_window, index); }
+
+/**
+ * @brief Test-only accessor for a sub-interval panel's high target input.
+ *
+ * @param index The sub-interval's index within the selected interval's
+ *        sub-intervals.
+ * @return The panel's high target spinbox, or null when no panel exists at
+ *         that index.
+ */
+QSpinBox *MainWindowFixture::subIntervalPanelHigh (std::size_t index) noexcept
+{ return MainWindowUITests::subIntervalPanelHigh (m_window, index); }
+
+/**
+ * @brief Test-only accessor for a sub-interval panel's duration spin box.
+ *
+ * @param index The sub-interval's index within the selected interval's
+ *        sub-intervals.
+ * @return The panel's duration editor, or null when no panel exists at
+ *         that index.
+ */
+QDoubleSpinBox *
+MainWindowFixture::subIntervalPanelDuration (std::size_t index) noexcept
+{ return MainWindowUITests::subIntervalPanelDuration (m_window, index); }
+
+/**
+ * @brief Test-only accessor for a sub-interval panel's remove button.
+ *
+ * @param index The sub-interval's index within the selected interval's
+ *        sub-intervals.
+ * @return The panel's remove button, or null when no panel exists at
+ *         that index.
+ */
+QPushButton *
+MainWindowFixture::subIntervalPanelRemoveButton (std::size_t index) noexcept
+{ return MainWindowUITests::subIntervalPanelRemoveButton (m_window, index); }
+
+/**
+ * @brief Test-only accessor for a sub-interval panel's frame.
+ *
+ * @param index The sub-interval's index within the selected interval's
+ *        sub-intervals.
+ * @return The panel's QFrame, or null when no panel exists at that index.
+ */
+QFrame *MainWindowFixture::subIntervalPanelFrame (std::size_t index) noexcept
+{ return MainWindowUITests::subIntervalPanelFrame (m_window, index); }
+
+/**
+ * @brief Test-only accessor for the sub-interval panel container.
+ *
+ * @return The container the sub-interval panels are stacked in, or null if
+ *         absent.
+ */
+QWidget *MainWindowFixture::subIntervalPanelContainer () noexcept
+{ return MainWindowUITests::subIntervalPanelContainer (m_window); }
+
+/**
+ * @brief Test-only accessor for the interval panel's scroll area.
+ *
+ * @return The scroll area hosting the interval panel, or null if absent.
+ */
+QScrollArea *MainWindowFixture::intervalPanelScrollArea () noexcept
+{ return MainWindowUITests::intervalPanelScrollArea (m_window); }
 
 /**
  * @brief Test-only accessor for the repeat begin-boundary combo box.

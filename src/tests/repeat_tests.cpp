@@ -177,10 +177,8 @@ void registerRepeatTests ()
                             "sub-interval offered for begin");
           checks.checkTrue (endBox->findData (firstSubIntervalIndex) >= 0,
                             "sub-interval offered for end");
-          auto *subList{ fixture.subIntervalList () };
-          checks.requireTrue (subList != nullptr, "sub-interval list exists");
-          checks.checkEq (subList->model ()->rowCount (), 1,
-                          "sub-interval list populated");
+          checks.checkEq (fixture.subIntervalPanelCount (), 1,
+                          "the sub-interval shows one panel");
 
           // Interval 2 has no sub-intervals: the parent stays
           // available as the only boundary.
@@ -194,8 +192,8 @@ void registerRepeatTests ()
                             "parent always available for begin");
           checks.checkTrue (endBox->findData (parentRepeatIndex) >= 0,
                             "parent always available for end");
-          checks.checkEq (subList->model ()->rowCount (), 0,
-                          "sub-interval list emptied");
+          checks.checkEq (fixture.subIntervalPanelCount (), 0,
+                          "no sub-interval: no panels");
         });
 
   // Begin, End and Times set in the panel are written to the workout.

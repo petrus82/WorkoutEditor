@@ -66,9 +66,12 @@ void MainWindowUI::onViewIntervalSelected (const Workouts::Interval *interval)
  *        indices); taken by move.
  * @param nodeType The kind of the selected node.
  * @post The selection is recorded; the workout root shows the workout panel
- *       (name, notes and statistics) instead of the interval panel, an
- *       interval shows the interval panel populated from the model, and the
- *       button states are refreshed.
+ *       (name, notes and statistics) instead of the interval panel. An
+ *       interval row binds the interval panel to the top-level interval — a
+ *       selected sub-interval shows its parent's values — and a repeat row to
+ *       its owning interval; the selected sub-interval's frame is highlighted
+ *       when the row is a nested interval row. The button states are
+ * refreshed.
  */
 void MainWindowUI::selectInterval (std::vector<std::size_t> path,
                                    NodeType nodeType)
@@ -85,10 +88,18 @@ void MainWindowUI::selectInterval (std::vector<std::size_t> path,
     }
   else
     {
-      const auto interval{ m_workout->intervalAt (m_selectedPath) };
-      if (interval)
+      const auto panelInterval{ selectedPanelInterval () };
+      if (panelInterval)
         {
-          populateIntervalPanel (interval.value ());
+          // A nested interval row highlights its sub-interval's frame; the
+          // top-level interval and repeat rows highlight none.
+          std::optional<std::size_t> highlightSubIndex;
+          if (nodeType == NodeType::IntervalType
+              && m_selectedPath.size () >= 2)
+            {
+              highlightSubIndex = m_selectedPath.at (1);
+            }
+          populateIntervalPanel (panelInterval.value (), highlightSubIndex);
         }
       m_rightPanelStack->setCurrentIndex (intervalPanelIndex);
     }
@@ -164,4 +175,83 @@ std::optional<Workouts::Interval *> MainWindowUI::selectedInterval ()
       return std::nullopt;
     }
   return interval.value ();
+}
+
+/**
+ * @brief Resolves the interval the interval panel is bound to.
+ *
+ * @return The bound interval, or nullopt without a resolvable selection.
+ * @post Nothing is modified. A repeat row carries its owning interval's path
+ *       and binds to that interval; an interval row binds to the top-level
+ *       interval, so a selected sub-interval shows its parent's values.
+ */
+std::optional<Workouts::Interval *> MainWindowUI::selectedPanelInterval ()
+{
+  const auto panelPath{ selectedPanelPath () };
+  if (panelPath.empty ())
+    {
+      return std::nullopt;
+    }
+  const auto interval{ m_workout->intervalAt (panelPath) };
+  if (!interval)
+    {
+      return std::nullopt;
+    }
+  return interval.value ();
+}
+
+/**
+ * @brief Reads the path of the interval the interval panel is bound to.
+ *
+ * @return The bound interval's path; empty without a resolvable selection.
+ * @post Nothing is modified. A repeat row carries its owning interval's path;
+ *       an interval row reduces to its top-level interval's path, so the
+ *       sub-interval panels belong to the top-level interval.
+ */
+std::vector<std::size_t> MainWindowUI::selectedPanelPath ()
+{
+  if (m_selectedPath.empty ())
+    {
+      return {};
+    }
+  if (m_selectedNodeType == NodeType::RepeatType)
+    {
+      return m_selectedPath;
+    }
+  if (m_selectedNodeType != NodeType::IntervalType)
+    {
+      return {};
+    }
+  return { m_selectedPath.front () };
+}
+
+/**
+ * @brief Re-establishes the selection after a sub-interval add or remove.
+ *
+ * @param previousPath The selection's path before the change; taken by move.
+ * @post The previous row is re-selected when its path still resolves (its
+ *       panel rebuilds with the highlight); otherwise the top-level
+ *       interval's row is selected, because the previous row may have been
+ *       the removed sub-interval. An empty path selects nothing.
+ */
+void MainWindowUI::restoreSelectionAfterSubChange (
+    std::vector<std::size_t> previousPath)
+{
+  if (previousPath.empty ())
+    {
+      return;
+    }
+  const auto interval{ m_workout->intervalAt (previousPath) };
+  if (interval && *interval != nullptr)
+    {
+      if (auto *item{ m_workoutTreeModel->itemForInterval (*interval) };
+          item != nullptr)
+        {
+          selectItemInTree (item);
+          return;
+        }
+    }
+  // The previous row no longer resolves (its sub-interval was removed):
+  // fall back to the top-level interval's row.
+  selectTopLevelRow (previousPath.front ());
 }
