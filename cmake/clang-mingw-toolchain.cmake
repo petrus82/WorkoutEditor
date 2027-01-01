@@ -1,17 +1,21 @@
 # CMake toolchain: build WorkoutEditor on Windows with LLVM-MinGW.
 #
-# clang targeting MinGW-w64/UCRT - the same ABI Qt's win64_llvm_mingw binaries
-# use. This sidesteps the MSVC modules internal compiler error (C1001) the
-# v143 toolset hits when a translation unit imports the Qt module interface and
-# instantiates QFlags templates. Mirrors cmake/clang-toolchain.cmake (Linux):
-# clang + libstdc++ + C++20 modules + import std.
+# clang targeting MinGW-w64/UCRT with GCC's libstdc++ - the ABI Qt's
+# win64_mingw binaries use (that package is GCC-built). This sidesteps the
+# MSVC modules internal compiler error (C1001) the v143 toolset hits when a
+# translation unit imports the Qt module interface and instantiates QFlags
+# templates. Mirrors cmake/clang-toolchain.cmake (Linux): clang + libstdc++
+# + C++20 modules + import std.
 #
 # Prerequisites (the CI windows job and docs/CI-CD.md provide these):
 #   - MSYS2 UCRT64 toolchain first on PATH: clang, clang++, linker, ninja.
 #   - GCC's libstdc++ (>= 15) installed; it ships the import-std module
 #     manifest (libstdc++.modules.json) and bits/std.cc. Verified with
 #     libstdc++ 16.2 + clang 23 on the windows-2025 runner.
-#   - Qt 6.12 built for win64_llvm_mingw (aqt arch win64_llvm_mingw).
+#   - Qt 6.12's win64_mingw package (aqt arch win64_mingw): GCC-built, so
+#     its libstdc++ ABI matches this toolchain. win64_llvm_mingw is
+#     libc++-built - its std-crossing exports do not link against a
+#     libstdc++ build.
 
 set(CMAKE_C_COMPILER "clang")
 set(CMAKE_CXX_COMPILER "clang++")
