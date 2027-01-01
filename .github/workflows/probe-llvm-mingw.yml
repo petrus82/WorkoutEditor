@@ -1,19 +1,19 @@
 # Temporary diagnostic probe (dispatch-only).
 #
-# The Windows test run now completes, but two FIT-save tests fail with
-# "Could not set UTF-8 locale." WorkoutLib's setLocale() (fitfiles.cppm)
-# tries setlocale(LC_ALL, "en_US.UTF-8") and setlocale(LC_ALL, "C.UTF-8")
-# ... and both return nullptr on MSYS2, so every sv2wstring/wstring2string
-# call throws. This probe determines what the MSYS2 UCRT64 runtime actually
-# supports:
-#   1. Which locale names setlocale accepts (including the "" LANG fallback).
-#   2. Whether mbstowcs produces proper Unicode wchars under each accepted
-#      locale (proper UTF-8 decodes the sample to fewer wchars than bytes;
-#      a byte-per-byte "C" locale maps every byte 1:1) and whether the
-#      wcstombs round-trip is intact.
-# The result decides the WorkoutLib fix: extend the locale-name chain, or
-# switch the conversions to the Win32 UTF-8 API under _WIN32.
-# Delete this file once the diagnosis is acted on.
+# Contradiction to resolve: the no-Qt locale probe (run under Git bash) shows
+# setlocale(LC_ALL, "en_US.UTF-8") is ACCEPTED on MSYS2 with correct UTF-8
+# conversion (21 wchars), yet the CI test binary (run under pwsh, after
+# QApplication initialization) throws "Could not set UTF-8 locale." - which
+# requires both "en_US.UTF-8" and "C.UTF-8" to return nullptr there.
+# Two hypotheses:
+#   (a) the pwsh/native runner environment changes locale acceptance;
+#   (b) Qt/QApplication initialization changes it.
+# This probe runs both binaries in both environments plus an empty-env run:
+#   1. localeprobe (no Qt): bash default, env -i, pwsh.
+#   2. qtlocaleprobe (QApplication offscreen, then setlocale matrix + the
+#      locale state before/after QApplication): bash, pwsh (CI-test-like env).
+# The result decides the WorkoutLib setLocale() fix. Delete this file once the
+# diagnosis is acted on.
 
 name: probe-llvm-mingw
 
@@ -25,9 +25,9 @@ permissions:
 
 jobs:
   probe:
-    name: MSYS2 UTF-8 locale diagnostic
+    name: MSYS2 locale acceptance vs environment and Qt
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
@@ -43,11 +43,25 @@ jobs:
           echo "C:/msys64/ucrt64/bin" >> "$GITHUB_PATH"
           /c/msys64/ucrt64/bin/clang++.exe --version | head -1
 
-      - name: Locale acceptance + UTF-8 round-trip probe
+      - name: Install Qt 6.12.1 (win64_mingw)
+        id: install-qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: 6.12.1
+          host: windows
+          target: desktop
+          arch: win64_mingw
+          aqtsource: "aqtinstall @ git+https://github.com/miurahr/aqtinstall@4c759852b1108cc801d8e24979136b895b5155d4"
+          cache: true
+          set-env: false
+
+      - name: Build both probes (bash)
         run: |
           clangxx=/c/msys64/ucrt64/bin/clang++.exe
-          mkdir -p /tmp/loc
-          cat > /tmp/loc/main.cpp <<'EOF'
+          qt="${{ steps.install-qt.outputs.qt-root-dir }}"
+          loc="$RUNNER_TEMP/loc"
+          mkdir -p "$loc"
+          cat > "$loc/main.cpp" <<'EOF'
           #include <clocale>
           #include <cstdio>
           #include <cstdlib>
@@ -62,33 +76,22 @@ jobs:
           constexpr const char *utf8Sample{
               "M\xc3\xbcller - Stra\xc3\x9f" "e [\xc3\xbc\xc3\xb6\xc3\xa4]"};
 
-          constexpr bool isUtf8LeadByte (char byte)
+          void tryLocale (const char *name)
           {
-            return (static_cast<unsigned char> (byte) & 0xC0) != 0x80;
-          }
-
-          // Converts the sample under the current locale and reports the wchar
-          // count (proper UTF-8 decoding yields the character count; a
-          // byte-per-byte locale yields the byte count) and round-trip state.
-          void reportConversion ()
-          {
+            const char *accepted{ std::setlocale (LC_ALL, name) };
+            std::printf ("  %-30s -> %s\n", name,
+                         accepted ? accepted : "(nullptr)");
+            if (accepted == nullptr)
+              {
+                return;
+              }
             const std::size_t maxWide{ std::strlen (utf8Sample) };
             std::wstring wide (maxWide, L'\0');
             const std::size_t wideLen{
                 std::mbstowcs (wide.data (), utf8Sample, maxWide)};
-            if (wideLen == static_cast<std::size_t> (-1))
-              {
-                std::printf ("    mbstowcs: FAILED\n");
-                return;
-              }
-            wide.resize (wideLen);
-            std::string back (wideLen * 4 + 1, '\0');
-            const std::size_t backLen{
-                std::wcstombs (back.data (), wide.c_str (), back.size ())};
-            const bool roundTrip{ backLen != static_cast<std::size_t> (-1)
-                                  && back.substr (0, backLen) == utf8Sample };
-            std::printf ("    mbstowcs: %zu wchars, round-trip: %s\n", wideLen,
-                         roundTrip ? "OK" : "CORRUPTED");
+            std::printf ("      mbstowcs: %zu wchars (proper UTF-8 decodes the "
+                         "sample to fewer wchars than bytes)\n",
+                         wideLen);
           }
           } // namespace
 
@@ -96,51 +99,107 @@ jobs:
           {
             const char *langEnv{ std::getenv ("LANG") };
             std::printf ("LANG env: %s\n", langEnv ? langEnv : "(unset)");
-            std::size_t charCount{ 0 };
-            for (const char *p = utf8Sample; *p != '\0'; ++p)
-              {
-                if (isUtf8LeadByte (*p))
-                  {
-                    ++charCount;
-                  }
-              }
-            std::printf ("sample: %zu bytes, %zu characters "
-                         "(proper UTF-8 -> %zu wchars; byte-per-byte -> %zu)\n",
-                         std::strlen (utf8Sample), charCount, charCount,
-                         std::strlen (utf8Sample));
-            const char *names[] = {
-                "",
-                "C",
-                "POSIX",
-                "en_US.UTF-8",
-                "en_US.utf8",
-                "C.UTF-8",
-                "UTF-8",
-                ".UTF-8",
-                "English_United States.65001",
-                "enu",
-                nullptr,
-            };
-            for (const char **it = names; *it != nullptr; ++it)
-              {
-                const char *accepted{ std::setlocale (LC_ALL, *it) };
-                std::printf ("setlocale(LC_ALL, %-28s) -> %s\n", *it,
-                             accepted ? accepted : "(nullptr)");
-                if (accepted != nullptr)
-                  {
-                    reportConversion ();
-                  }
-              }
+            tryLocale ("en_US.UTF-8");
+            tryLocale ("C.UTF-8");
+            tryLocale (".UTF-8");
+            tryLocale ("English_United States.65001");
             return 0;
           }
           EOF
-          "$clangxx" -std=c++20 -stdlib=libstdc++ /tmp/loc/main.cpp \
-            -o /tmp/loc/localeprobe.exe || exit 1
-          echo "--- run under the runner default environment ---"
-          /tmp/loc/localeprobe.exe
+          cat > "$loc/qtmain.cpp" <<'EOF'
+          #include <QApplication>
+          #include <clocale>
+          #include <cstdio>
+          #include <cstdlib>
+          #include <cstring>
+          #include <string>
+
+          namespace
+          {
+          // UTF-8 sample with multi-byte characters: "Müller - Straße [üöä]"
+          // (the \x9f escape must not abut the 'e' of "Straße" - it is a hex
+          // digit, so the literal is split there).
+          constexpr const char *utf8Sample{
+              "M\xc3\xbcller - Stra\xc3\x9f" "e [\xc3\xbc\xc3\xb6\xc3\xa4]"};
+
+          void tryLocale (const char *name)
+          {
+            const char *accepted{ std::setlocale (LC_ALL, name) };
+            std::printf ("  %-30s -> %s\n", name,
+                         accepted ? accepted : "(nullptr)");
+            if (accepted == nullptr)
+              {
+                return;
+              }
+            const std::size_t maxWide{ std::strlen (utf8Sample) };
+            std::wstring wide (maxWide, L'\0');
+            const std::size_t wideLen{
+                std::mbstowcs (wide.data (), utf8Sample, maxWide)};
+            std::printf ("      mbstowcs: %zu wchars (proper UTF-8 decodes the "
+                         "sample to fewer wchars than bytes)\n",
+                         wideLen);
+          }
+          } // namespace
+
+          int main (int argc, char **argv)
+          {
+            const char *langEnv{ std::getenv ("LANG") };
+            std::printf ("LANG env: %s\n", langEnv ? langEnv : "(unset)");
+            std::printf ("=== before QApplication ===\n");
+            tryLocale ("en_US.UTF-8");
+            QApplication appInstance (argc, argv);
+            std::printf ("current locale after QApplication: %s\n",
+                         std::setlocale (LC_ALL, nullptr));
+            std::printf ("=== after QApplication ===\n");
+            tryLocale ("en_US.UTF-8");
+            tryLocale ("C.UTF-8");
+            tryLocale (".UTF-8");
+            tryLocale ("English_United States.65001");
+            return 0;
+          }
+          EOF
+          "$clangxx" -std=c++20 -stdlib=libstdc++ "$loc/main.cpp" \
+            -o "$loc/localeprobe.exe" || exit 1
+          "$clangxx" -std=c++20 -stdlib=libstdc++ \
+            -I"$qt/include" -I"$qt/include/QtCore" -I"$qt/include/QtGui" \
+            -I"$qt/include/QtWidgets" \
+            "$loc/qtmain.cpp" -o "$loc/qtlocaleprobe.exe" \
+            -L"$qt/lib" -lQt6Widgets -lQt6Gui -lQt6Core \
+            -lkernel32 -luser32 -lgdi32 || exit 1
+          echo "built: $loc/localeprobe.exe, $loc/qtlocaleprobe.exe"
+
+      - name: No-Qt probe under bash (default env) and env -i
+        run: |
+          loc="$RUNNER_TEMP/loc"
+          echo "--- bash default environment ---"
+          "$loc/localeprobe.exe"
           echo ""
-          echo "--- run with LANG=en_US.UTF-8 ---"
-          LANG=en_US.UTF-8 /tmp/loc/localeprobe.exe
-          echo ""
-          echo "--- run with LANG unset ---"
-          env -u LANG /tmp/loc/localeprobe.exe
+          echo "--- bash with empty environment (env -i) ---"
+          env -i "$loc/localeprobe.exe"
+
+      - name: No-Qt probe under pwsh (native runner environment)
+        shell: pwsh
+        run: |
+          Write-Host "LANG env: $(if ($env:LANG) { $env:LANG } else { '(unset)' })"
+          & "$env:RUNNER_TEMP\loc\localeprobe.exe"
+
+      - name: Qt probe under bash (MSYS2 bin first, like the fixed CI step)
+        run: |
+          qt="${{ steps.install-qt.outputs.qt-root-dir }}"
+          loc="$RUNNER_TEMP/loc"
+          export PATH="/c/msys64/ucrt64/bin:$qt/bin:$PATH"
+          export QT_PLUGIN_PATH="$qt/plugins"
+          "$loc/qtlocaleprobe.exe" -platform offscreen
+
+      - name: Qt probe under pwsh (CI-test-like environment)
+        shell: pwsh
+        env:
+          QT_ROOT_DIR: ${{ steps.install-qt.outputs.qt-root-dir }}
+        run: |
+          # Mirror the CI Run-tests step: Qt bin first, then the compiler bin
+          # prepended (the shipped fix), plugin path set.
+          $env:Path = "$env:QT_ROOT_DIR\bin;$env:Path"
+          $env:QT_PLUGIN_PATH = "$env:QT_ROOT_DIR\plugins"
+          $compilerBin = Split-Path -Parent (Get-Command clang++.exe -ErrorAction Stop).Source
+          $env:Path = "$compilerBin;$env:Path"
+          & "$env:RUNNER_TEMP\loc\qtlocaleprobe.exe" -platform offscreen
