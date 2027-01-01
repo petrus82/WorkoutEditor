@@ -30,7 +30,9 @@ with a read-only `contents` token and the same pinned toolchain setup as
   tools, so the job installs Ubuntu's `llvm` package (its dependency `llvm-21`
   matches the runner's clang 21, keeping the profile format consistent). The
   coverage percentages land in the job summary; the lcov files are uploaded as
-  an artifact.
+  an artifact and the production-only report to Codecov (tokenless upload for
+  public repositories — the README badge shows it). A gate fails the run when
+  production coverage drops below 80% (the project standard in `AGENTS.md`).
 - **`sanitizers.yml`** — Linux (Ubuntu 26.04, clang), Debug build with
   `ENABLE_SANITIZERS=ON` (ASan/UBSan/LSan for the test binary; Clang only);
   runs the suite through ctest, which injects the strict sanitizer environment
