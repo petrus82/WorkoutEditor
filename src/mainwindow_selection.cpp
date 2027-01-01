@@ -30,7 +30,8 @@ void MainWindowUI::onTreeSelectionChanged ()
       return;
     }
   auto *item{ m_workoutTreeModel->itemFromIndex (indexes.first ()) };
-  selectInterval (WorkoutModel::pathOf (item), WorkoutModel::nodeType (item));
+  selectInterval (WorkoutModel::pathOf (item), WorkoutModel::nodeType (item),
+                  WorkoutModel::repeatIndexOf (item));
 }
 
 /**
@@ -65,19 +66,25 @@ void MainWindowUI::onViewIntervalSelected (const Workouts::Interval *interval)
  * @param path The interval path (top-level index followed by sub-interval
  *        indices); taken by move.
  * @param nodeType The kind of the selected node.
+ * @param repeatIndex The repeat row's repeat index; stored for a repeat row,
+ *        nullopt otherwise.
  * @post The selection is recorded; the workout root shows the workout panel
  *       (name, notes and statistics) instead of the interval panel. An
  *       interval row binds the interval panel to the top-level interval — a
  *       selected sub-interval shows its parent's values — and a repeat row to
  *       its owning interval; the selected sub-interval's frame is highlighted
- *       when the row is a nested interval row. The button states are
- * refreshed.
+ *       when the row is a nested interval row, and the selected repeat's frame
+ *       when the row is a repeat row carrying a resolvable repeat index. The
+ *       button states are refreshed.
  */
 void MainWindowUI::selectInterval (std::vector<std::size_t> path,
-                                   NodeType nodeType)
+                                   NodeType nodeType,
+                                   std::optional<std::size_t> repeatIndex)
 {
   m_selectedPath = std::move (path);
   m_selectedNodeType = nodeType;
+  // optional<size_t> is trivially copyable; a plain assignment is the move.
+  m_selectedRepeatIndex = repeatIndex;
 
   if (nodeType == NodeType::WorkoutType)
     {
@@ -91,15 +98,22 @@ void MainWindowUI::selectInterval (std::vector<std::size_t> path,
       const auto panelInterval{ selectedPanelInterval () };
       if (panelInterval)
         {
-          // A nested interval row highlights its sub-interval's frame; the
-          // top-level interval and repeat rows highlight none.
+          // A nested interval row highlights its sub-interval's frame and a
+          // repeat row the selected repeat's frame; the top-level interval
+          // row highlights none.
           std::optional<std::size_t> highlightSubIndex;
+          std::optional<std::size_t> highlightRepeatIndex;
           if (nodeType == NodeType::IntervalType
               && m_selectedPath.size () >= 2)
             {
               highlightSubIndex = m_selectedPath.at (1);
             }
-          populateIntervalPanel (panelInterval.value (), highlightSubIndex);
+          else if (nodeType == NodeType::RepeatType)
+            {
+              highlightRepeatIndex = m_selectedRepeatIndex;
+            }
+          populateIntervalPanel (panelInterval.value (), highlightSubIndex,
+                                 highlightRepeatIndex);
         }
       m_rightPanelStack->setCurrentIndex (intervalPanelIndex);
     }
@@ -117,6 +131,7 @@ void MainWindowUI::clearIntervalSelection ()
 {
   m_selectedPath.clear ();
   m_selectedNodeType = NodeType::WorkoutType;
+  m_selectedRepeatIndex.reset ();
   m_rightPanelStack->setCurrentIndex (initialViewIndex);
   updateButtonStates ();
 }

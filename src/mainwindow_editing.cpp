@@ -51,16 +51,19 @@ void MainWindowUI::synchronizeWorkoutControls ()
  * @param interval The interval to display; nullptr is ignored.
  * @param highlightSubIndex The sub-interval whose frame is highlighted; the
  *        top-level interval and repeat rows pass nullopt.
+ * @param highlightRepeatIndex The repeat whose frame is highlighted; the
+ *        interval rows pass nullopt.
  * @post The low and high target spinboxes show the interval's targets
  *       converted to the current global unit and clamped, the duration
  *       spinbox shows the duration in the current display unit, and the
- *       sub-interval panels and repeat controls are populated. The
- *       differing-targets flag follows the two populated spinbox values. The
- *       m_populatingFields guard keeps the value-changed handlers from writing
- *       the populated values back.
+ *       sub-interval and repeat panels are populated. The differing-targets
+ *       flag follows the two populated spinbox values. The m_populatingFields
+ *       guard keeps the value-changed handlers from writing the populated
+ *       values back.
  */
 void MainWindowUI::populateIntervalPanel (
-    Workouts::Interval *interval, std::optional<std::size_t> highlightSubIndex)
+    Workouts::Interval *interval, std::optional<std::size_t> highlightSubIndex,
+    std::optional<std::size_t> highlightRepeatIndex)
 {
   if (interval == nullptr)
     {
@@ -97,7 +100,7 @@ void MainWindowUI::populateIntervalPanel (
                                        : static_cast<double> (seconds));
 
   populateSubIntervalPanels (interval, highlightSubIndex);
-  populateRepeatControls (interval);
+  populateRepeatPanels (interval, highlightRepeatIndex);
   m_populatingFields = false;
   // The flag tracks the two spinbox values: a populated interval whose
   // targets differ asks for the save guard on pair-less formats.
@@ -345,10 +348,9 @@ void MainWindowUI::populateSubIntervalPanels (
  * @brief Syncs the panel's add/remove button states to the selection.
  *
  * @post The top-level remove is enabled only for a single selected interval,
- *       and the add buttons only for a selected interval; the repeat remove
- *       additionally requires a repeat list selection. The sub-interval remove
- *       buttons live on their panels and are enabled whenever their panel
- *       exists, so they carry no selection-driven state here.
+ *       and the add buttons only for a selected interval. The sub-interval and
+ *       repeat remove buttons live on their panels and are enabled whenever
+ *       their panel exists, so they carry no selection-driven state here.
  */
 void MainWindowUI::updateButtonStates ()
 {
@@ -357,7 +359,6 @@ void MainWindowUI::updateButtonStates ()
                                       && m_selectedPath.size () == 1);
   m_addSubIntervalButton->setEnabled (isInterval);
   m_addRepeatButton->setEnabled (isInterval);
-  m_removeRepeatButton->setEnabled (isInterval && hasRepeatSelection ());
 }
 
 /**
@@ -813,29 +814,56 @@ void MainWindowUI::refreshModelAndView ()
  *       tree-selection signal is blocked across the reload and the selected
  * row is restored silently, so the selection state and the interval panel are
  *       left untouched: the panel is not repopulated and its sub-interval
- *       panels are not rebuilt. Used by the sub-interval panel edits, which
- * must not tear down the panel being edited. The New, save and statistics
- *       states are refreshed as in refreshModelAndView.
+ *       and repeat panels are not rebuilt. A selected repeat row is restored
+ *       by scanning the interval row's children for the repeat carrying the
+ *       selected index, falling back to the interval row when that row no
+ *       longer exists. Used by the panel edits, which must not tear down the
+ *       panel being edited. The New, save and statistics states are refreshed
+ *       as in refreshModelAndView.
  */
 void MainWindowUI::refreshModelAndViewPreservingSelection ()
 {
-  const bool keepSelection = m_selectedNodeType == NodeType::IntervalType
-                             && !m_selectedPath.empty ();
+  const bool isIntervalSelection = m_selectedNodeType == NodeType::IntervalType
+                                   && !m_selectedPath.empty ();
+  const bool isRepeatSelection
+      = m_selectedNodeType == NodeType::RepeatType && !m_selectedPath.empty ();
   std::optional<Workouts::Interval *> keptInterval;
-  if (keepSelection)
+  if (isIntervalSelection)
     {
       keptInterval = selectedInterval ();
+    }
+  else if (isRepeatSelection)
+    {
+      // A repeat row binds to its owning interval, which anchors the repeat
+      // row lookup below.
+      keptInterval = selectedPanelInterval ();
     }
   {
     QSignalBlocker blocker{ m_treeView->selectionModel () };
     m_workoutTreeModel->reload (m_workout.get ());
     m_workoutView->reload (m_workout.get ());
-    if (keepSelection && keptInterval && *keptInterval != nullptr)
+    if (keptInterval && *keptInterval != nullptr)
       {
-        if (auto *item{ m_workoutTreeModel->itemForInterval (*keptInterval) };
-            item != nullptr)
+        auto *keptItem{ m_workoutTreeModel->itemForInterval (*keptInterval) };
+        if (isRepeatSelection && keptItem != nullptr && m_selectedRepeatIndex)
           {
-            const auto index{ m_workoutTreeModel->indexFromItem (item) };
+            // The repeat rows are children of the interval row; find the one
+            // carrying the selected repeat's index.
+            for (int row{ 0 }; row < keptItem->rowCount (); ++row)
+              {
+                auto *child{ keptItem->child (row) };
+                if (WorkoutModel::nodeType (child) == NodeType::RepeatType
+                    && WorkoutModel::repeatIndexOf (child)
+                           == m_selectedRepeatIndex)
+                  {
+                    keptItem = child;
+                    break;
+                  }
+              }
+          }
+        if (keptItem != nullptr)
+          {
+            const auto index{ m_workoutTreeModel->indexFromItem (keptItem) };
             m_treeView->selectionModel ()->select (
                 index, QItemSelectionModel::ClearAndSelect
                            | QItemSelectionModel::Rows);

@@ -15,97 +15,254 @@ using namespace QColorConstants;
 using namespace Colors;
 
 /**
- * @brief Populates the repeat boundary combos and resets the times.
+ * @brief Rebuilds the repeat panels from an interval's repeats.
  *
- * @param interval The interval whose sub-intervals become boundary anchors.
- * @post The parent interval is always a valid anchor (index -1) and offered
- *       first, followed by one entry per sub-interval; the item data carries
- *       the anchor index that Repeat::begin/end expect, the times spinbox is
- *       reset to defaultRepeatTimes, and the repeat list is populated.
+ * @param interval The interval whose repeats become panels; nullptr clears the
+ *        panels.
+ * @param highlightRepeatIndex The repeat whose frame carries the selected
+ *        highlight; nullopt highlights none.
+ * @post Every existing panel is removed and one panel is created per repeat,
+ *       in the workout's repeat order. Each panel is a QFrame whose begin and
+ *       end boundary combos offer the parent interval (always a valid anchor,
+ *       index -1) followed by one entry per sub-interval — the item data
+ *       carries the anchor index that Repeat::begin/end expect — plus a times
+ *       spinbox showing the repeat count and a remove button. The frame named
+ *       by @p highlightRepeatIndex carries the "selected" dynamic property,
+ *       which the frame stylesheet turns into the highlight. The panels are
+ *       stacked in the container above the group's Add button. Population runs
+ *       under m_populatingFields, so the control handlers do not write the
+ *       populated values back.
  */
-void MainWindowUI::populateRepeatControls (Workouts::Interval *interval)
+void MainWindowUI::populateRepeatPanels (
+    const Workouts::Interval *interval,
+    std::optional<std::size_t> highlightRepeatIndex)
 {
-  m_repeatBegin->clear ();
-  m_repeatEnd->clear ();
-  const auto parentText{ tr ("Parent interval") };
-  m_repeatBegin->addItem (parentText, parentRepeatIndex);
-  m_repeatEnd->addItem (parentText, parentRepeatIndex);
-  const auto &subIntervals{ interval->getSubIntervals () };
-  for (std::size_t index{ 0 }; index < subIntervals.size (); ++index)
+  // Remove and destroy every existing panel; the container's own layout stays.
+  // takeAt transfers ownership of the layout item to the caller: the panel
+  // widget is destroyed explicitly so the rebuild leaves no stale children,
+  // and the item itself is owned by the caller. Neither QWidget nor
+  // QLayoutItem carries the gsl::owner annotation, hence the justified
+  // suppressions below (widget() is null for non-widget items, and deleting
+  // a null pointer is a no-op).
+  for (QLayoutItem *item{ m_repeatPanelLayout->takeAt (0) }; item != nullptr;
+       item = m_repeatPanelLayout->takeAt (0))
     {
-      const auto text{ tr ("Sub-interval %1").arg (index + 1) };
-      m_repeatBegin->addItem (text, static_cast<int> (index));
-      m_repeatEnd->addItem (text, static_cast<int> (index));
+      // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+      delete item->widget ();
+      // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+      delete item;
     }
-  m_repeatTimes->setValue (defaultRepeatTimes);
-  populateRepeatList (interval);
-}
-
-/**
- * @brief Lists the selected interval's repeats.
- *
- * @param interval The interval whose repeats are listed; nullptr clears the
- *        list.
- * @post The list holds one non-editable entry per repeat, in the workout's
- *       repeat order, so the selected row is the repeat's index.
- */
-void MainWindowUI::populateRepeatList (const Workouts::Interval *interval)
-{
-  m_repeatListModel->clear ();
+  m_repeatPanels.clear ();
   if (interval == nullptr)
     {
       return;
     }
   const auto &repeats{ interval->getRepeats () };
-  for (const auto &repeat : repeats)
+  const auto &subIntervals{ interval->getSubIntervals () };
+  const auto parentText{ tr ("Parent interval") };
+  for (std::size_t index{ 0 }; index < repeats.size (); ++index)
     {
-      auto *item{ new QStandardItem (tr ("Repeat %0x").arg (repeat.times)) };
-      item->setEditable (false);
-      m_repeatListModel->appendRow (item);
-    }
-}
-
-/**
- * @brief Tests whether the repeat list has a selection.
- *
- * @return true when the repeat list exists and has a selection; false when
- *         either is missing.
- */
-bool MainWindowUI::hasRepeatSelection () const
-{
-  if (m_repeatList == nullptr)
-    {
-      return false;
-    }
-  const auto *selection{ m_repeatList->selectionModel () };
-  return selection != nullptr && selection->hasSelection ();
-}
-
-/**
- * @brief Mirrors the selected repeat row into the panel controls.
- *
- * @post When the panel's interval resolves and a repeat row is selected, the
- *       boundary combos and times spinbox mirror that repeat's anchors and
- *       count; the list rows follow the workout's repeat order, so the
- *       selected row is the repeat's index. The button states are refreshed
- *       in every case.
- */
-void MainWindowUI::onRepeatListSelectionChanged ()
-{
-  const auto selected{ selectedPanelInterval () };
-  if (selected && hasRepeatSelection ())
-    {
-      const auto *selection{ m_repeatList->selectionModel () };
-      const auto indexes{ selection->selectedIndexes () };
-      const auto row{ indexes.first ().row () };
-      const auto rowIndex{ static_cast<std::size_t> (row) };
-      const auto &repeats{ (*selected)->getRepeats () };
-      if (rowIndex < repeats.size ())
+      auto *panel = getQtObjectPtr<QFrame> (m_repeatPanelContainer);
+      panel->setObjectName ("repeatPanelFrame");
+      panel->setFrameShape (QFrame::NoFrame);
+      // The selected repeat's frame carries the dynamic property the
+      // stylesheet turns into the highlight (see frameStyleSheet).
+      if (highlightRepeatIndex && *highlightRepeatIndex == index)
         {
-          applyRepeatToControls (repeats.at (rowIndex));
+          panel->setProperty ("selected", true);
         }
+      auto *panelLayout = getQtObjectPtr<QGridLayout> (panel);
+      panelLayout->setContentsMargins (groupBoxMargins);
+      panelLayout->setVerticalSpacing (fieldSpacing);
+      // Join the container's stack: the layout sizes the frame to its
+      // controls and stretches it to the group's full width.
+      m_repeatPanelLayout->addWidget (panel);
+
+      auto *titleLabel
+          = getQtObjectPtr<QLabel> (tr ("Repeat %1").arg (index + 1), panel);
+      panelLayout->addWidget (titleLabel, 0, 0, 1, 2);
+
+      // The boundary combos: the parent interval is always offered first,
+      // followed by one entry per sub-interval; the item data carries the
+      // anchor index that Repeat::begin/end expect.
+      auto *beginBox = getQtObjectPtr<QComboBox> (panel);
+      auto *endBox = getQtObjectPtr<QComboBox> (panel);
+      beginBox->addItem (parentText, parentRepeatIndex);
+      endBox->addItem (parentText, parentRepeatIndex);
+      for (std::size_t sub{ 0 }; sub < subIntervals.size (); ++sub)
+        {
+          const auto text{ tr ("Sub-interval %1").arg (sub + 1) };
+          beginBox->addItem (text, static_cast<int> (sub));
+          endBox->addItem (text, static_cast<int> (sub));
+        }
+      auto *timesSpin = getQtObjectPtr<QSpinBox> (panel);
+      timesSpin->setRange (1, maxRepeatCount);
+
+      // Populate from the repeat's data. An anchor missing from the combos (a
+      // sub-interval removed after the repeat was stored) falls back to the
+      // parent, which is always offered first.
+      const auto &repeat{ repeats.at (index) };
+      selectRepeatAnchor (*beginBox, repeat.begin);
+      selectRepeatAnchor (*endBox, repeat.end);
+      timesSpin->setValue (static_cast<int> (repeat.times));
+
+      panelLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Begin")), 1, 0);
+      panelLayout->addWidget (beginBox, 1, 1);
+      panelLayout->addWidget (getQtObjectPtr<QLabel> (tr ("End")), 2, 0);
+      panelLayout->addWidget (endBox, 2, 1);
+      panelLayout->addWidget (getQtObjectPtr<QLabel> (tr ("Times")), 3, 0);
+      panelLayout->addWidget (timesSpin, 3, 1);
+
+      // Glyph-only button: a plain minus character stands in for a word
+      // label. It spans the panel grid's full width.
+      auto *removeButton
+          = getQtObjectPtr<QPushButton> (QStringLiteral ("-"), panel);
+      panelLayout->addWidget (removeButton, 4, 0, 1, 2);
+
+      // Wire the handlers; the captured index ties each panel to its own
+      // repeat. The combo handlers read the anchor from the changed row's
+      // item data.
+      QObject::connect (beginBox, &QComboBox::currentIndexChanged, this,
+                        [this, index] (int row)
+                          { onRepeatPanelBeginChanged (index, row); });
+      QObject::connect (endBox, &QComboBox::currentIndexChanged, this,
+                        [this, index] (int row)
+                          { onRepeatPanelEndChanged (index, row); });
+      QObject::connect (timesSpin, &QSpinBox::valueChanged, this,
+                        [this, index] (int value)
+                          { onRepeatPanelTimesChanged (index, value); });
+      QObject::connect (removeButton, &QPushButton::clicked, this,
+                        [this, index] { removeRepeatPanelAction (index); });
+
+      m_repeatPanels.push_back (RepeatPanel{
+          .frame = panel,
+          .begin = beginBox,
+          .end = endBox,
+          .times = timesSpin,
+          .remove = removeButton,
+      });
     }
-  updateButtonStates ();
+}
+
+/**
+ * @brief Writes a repeat panel's begin boundary to that repeat.
+ *
+ * @param index The repeat's index within the panel interval's repeats.
+ * @param row The begin combo's changed row; its item data carries the anchor
+ *        (-1 is the parent interval, 0.. are sub-interval indices).
+ * @post Runs only for user edits on a resolvable repeat (population is
+ *       guarded). A begin above the repeat's end would make the sequence
+ *       invalid, so such an edit is ignored; otherwise the begin is written to
+ *       the repeat in place, the dirty state is marked, and the model and view
+ *       are refreshed while the selection is preserved so the panel being
+ *       edited is not rebuilt.
+ */
+void MainWindowUI::onRepeatPanelBeginChanged (std::size_t index, int row)
+{
+  if (m_populatingFields || index >= m_repeatPanels.size ())
+    {
+      return;
+    }
+  const auto anchor{
+    m_repeatPanels.at (index).begin->itemData (row).toInt (),
+  };
+  const auto selected{ selectedPanelInterval () };
+  if (!selected)
+    {
+      return;
+    }
+  auto *interval{ *selected };
+  if (index >= interval->getRepeats ().size ())
+    {
+      return;
+    }
+  auto &repeat{ interval->getRepeatAt (index) };
+  // A begin above end would make the library throw; ignore such an edit
+  // instead. The combos only offer anchors within the interval's
+  // sub-interval range, so no further validation is needed.
+  if (anchor > repeat.end)
+    {
+      return;
+    }
+  repeat.begin = anchor;
+  markDirty ();
+  refreshModelAndViewPreservingSelection ();
+}
+
+/**
+ * @brief Writes a repeat panel's end boundary to that repeat.
+ *
+ * @param index The repeat's index within the panel interval's repeats.
+ * @param row The end combo's changed row; its item data carries the anchor
+ *        (-1 is the parent interval, 0.. are sub-interval indices).
+ * @post Runs only for user edits on a resolvable repeat (population is
+ *       guarded). An end below the repeat's begin would make the sequence
+ *       invalid, so such an edit is ignored; otherwise the end is written to
+ *       the repeat in place, the dirty state is marked, and the model and view
+ *       are refreshed while the selection is preserved so the panel being
+ *       edited is not rebuilt.
+ */
+void MainWindowUI::onRepeatPanelEndChanged (std::size_t index, int row)
+{
+  if (m_populatingFields || index >= m_repeatPanels.size ())
+    {
+      return;
+    }
+  const auto anchor{
+    m_repeatPanels.at (index).end->itemData (row).toInt (),
+  };
+  const auto selected{ selectedPanelInterval () };
+  if (!selected)
+    {
+      return;
+    }
+  auto *interval{ *selected };
+  if (index >= interval->getRepeats ().size ())
+    {
+      return;
+    }
+  auto &repeat{ interval->getRepeatAt (index) };
+  // An end below begin would make the library throw; ignore such an edit
+  // instead. The combos only offer anchors within the interval's
+  // sub-interval range, so no further validation is needed.
+  if (anchor < repeat.begin)
+    {
+      return;
+    }
+  repeat.end = anchor;
+  markDirty ();
+  refreshModelAndViewPreservingSelection ();
+}
+
+/**
+ * @brief Writes a repeat panel's times to that repeat.
+ *
+ * @param index The repeat's index within the panel interval's repeats.
+ * @param value The new repeat count; the spinbox range keeps it positive.
+ * @post Runs only for user edits on a resolvable repeat (population is
+ *       guarded). The count is written to the repeat in place, the dirty state
+ *       is marked, and the model and view are refreshed while the selection is
+ *       preserved — the tree row's label follows the new count on the reload.
+ */
+void MainWindowUI::onRepeatPanelTimesChanged (std::size_t index, int value)
+{
+  if (m_populatingFields || value <= 0 || index >= m_repeatPanels.size ())
+    {
+      return;
+    }
+  const auto selected{ selectedPanelInterval () };
+  if (!selected)
+    {
+      return;
+    }
+  auto *interval{ *selected };
+  if (index >= interval->getRepeats ().size ())
+    {
+      return;
+    }
+  interval->getRepeatAt (index).times = static_cast<unsigned int> (value);
+  markDirty ();
+  refreshModelAndViewPreservingSelection ();
 }
 
 /**
@@ -124,30 +281,14 @@ void MainWindowUI::selectRepeatAnchor (QComboBox &box, std::ptrdiff_t anchor)
 }
 
 /**
- * @brief Writes a stored repeat's boundaries and times into the panel widgets.
+ * @brief Appends the default repeat to the panel's interval.
  *
- * @param repeat The repeat to mirror.
- * @post The boundary combos select the items carrying the repeat's anchors
- *       and the times spinbox shows the repeat count.
- */
-void MainWindowUI::applyRepeatToControls (const Workouts::Repeat &repeat)
-{
-  selectRepeatAnchor (*m_repeatBegin, repeat.begin);
-  selectRepeatAnchor (*m_repeatEnd, repeat.end);
-  m_repeatTimes->setValue (static_cast<int> (repeat.times));
-}
-
-/**
- * @brief Adds the panel-configured repeat to the panel's interval.
- *
- * @post Without a resolvable panel interval nothing happens. The boundary
- *       anchors come from the combos' item data: -1 is the parent interval,
- *       0.. are sub-interval indices. A begin above end would make the library
- *       throw, so such a selection is ignored (the combos only offer anchors
- *       within the interval's sub-interval range). Otherwise the repeat is
- *       added to the panel's interval, the dirty state is marked, the model
- *       and view are refreshed, and the interval is re-selected so the panel
- *       reflects the new repeat.
+ * @post Without a resolvable panel interval nothing happens. The new repeat
+ *       spans the parent interval in both boundaries (the always-valid anchor)
+ *       at the default times; its editable panel then lets the user adjust the
+ *       boundaries and count. Otherwise the dirty state is marked, the model
+ *       and view are refreshed, and the previous selection is re-established
+ *       so the repeat panels are rebuilt and the new repeat's panel appears.
  */
 void MainWindowUI::addRepeatAction ()
 {
@@ -157,38 +298,31 @@ void MainWindowUI::addRepeatAction ()
       return;
     }
   auto *interval{ *selected };
-  const auto begin{ m_repeatBegin->currentData ().toInt () };
-  const auto end{ m_repeatEnd->currentData ().toInt () };
-  const auto times{ static_cast<unsigned int> (m_repeatTimes->value ()) };
-  // A begin above end would make the library throw; ignore such a
-  // selection instead. The combos only offer anchors within the
-  // interval's sub-interval range, so no further validation is needed.
-  if (begin > end)
-    {
-      return;
-    }
+  const auto previousPath{ m_selectedPath };
   interval->addRepeat (Workouts::Repeat{
-      .begin = begin,
-      .end = end,
-      .times = times,
+      .begin = parentRepeatIndex,
+      .end = parentRepeatIndex,
+      .times = static_cast<unsigned int> (defaultRepeatTimes),
   });
   markDirty ();
   refreshModelAndView ();
-  // Re-select the interval so the panel reflects the new repeat.
-  selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
+  // Re-establish the selection so the repeat panels are rebuilt and the new
+  // repeat's editable panel appears.
+  restoreSelectionAfterSubChange (previousPath);
 }
 
 /**
- * @brief Removes the repeat selected in the panel's repeat list.
+ * @brief Removes the repeat at the given index from the panel's interval.
  *
- * @post Without a resolvable panel interval or a repeat list selection
- *       nothing happens. The list rows follow the workout's repeat order, so
- *       the row is the repeat's index; removeRepeat throws on an invalid index
- *       and the bounds check rules that out. On removal the dirty state is
- *       marked, the model and view are refreshed, and the interval is
- *       re-selected so the panel reflects the removal.
+ * @param index The repeat's index within the panel interval's repeats.
+ * @post Without a resolvable panel interval or with an out-of-range index
+ *       nothing happens. Otherwise the repeat is removed, the dirty state is
+ *       marked, the model and view are refreshed, and the previous selection
+ * is re-established so the repeat panels are rebuilt without the removed one
+ * (falling back to the interval row when the removed repeat's row was the
+ * selection).
  */
-void MainWindowUI::removeRepeatAction ()
+void MainWindowUI::removeRepeatPanelAction (std::size_t index)
 {
   const auto selected{ selectedPanelInterval () };
   if (!selected)
@@ -196,28 +330,16 @@ void MainWindowUI::removeRepeatAction ()
       return;
     }
   auto *interval{ *selected };
-  auto *const selection{ m_repeatList->selectionModel () };
-  if (selection == nullptr || !selection->hasSelection ())
+  // removeRepeat throws on an invalid index; the bounds check rules that out.
+  if (index >= interval->getRepeats ().size ())
     {
       return;
     }
-  const auto indexes{ selection->selectedIndexes () };
-  if (indexes.isEmpty ())
-    {
-      return;
-    }
-  // The list rows follow the workout's repeat order, so the row is the
-  // repeat's index. removeRepeat throws on an invalid index; the bounds
-  // check rules that out.
-  const auto rowIndex{ indexes.first ().row () };
-  const auto repeatIndex{ static_cast<std::size_t> (rowIndex) };
-  if (repeatIndex >= interval->getRepeats ().size ())
-    {
-      return;
-    }
-  interval->removeRepeat (static_cast<std::ptrdiff_t> (repeatIndex));
+  const auto previousPath{ m_selectedPath };
+  interval->removeRepeat (static_cast<std::ptrdiff_t> (index));
   markDirty ();
   refreshModelAndView ();
-  // Re-select the interval so the panel reflects the removal.
-  selectItemInTree (m_workoutTreeModel->itemForInterval (interval));
+  // Re-establish the selection so the repeat panels are rebuilt without the
+  // removed one.
+  restoreSelectionAfterSubChange (previousPath);
 }

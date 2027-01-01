@@ -130,6 +130,31 @@ NodeType WorkoutModel::nodeType (const QStandardItem *item)
 }
 
 /**
+ * @brief Reads the repeat index stored on a repeat tree item.
+ *
+ * @param item The tree item whose RepeatIndexRole data is read; may be null.
+ * @return The repeat's index within its owning interval's repeats, or nullopt
+ *         when @p item is null or carries no repeat index (non-repeat rows).
+ * @post Nothing is modified.
+ */
+std::optional<std::size_t>
+WorkoutModel::repeatIndexOf (const QStandardItem *item)
+{
+  if (item == nullptr)
+    {
+      return std::nullopt;
+    }
+  const QVariant value{
+    item->data (std::to_underlying (Roles::RepeatIndexRole)),
+  };
+  if (!value.isValid ())
+    {
+      return std::nullopt;
+    }
+  return value.value<std::size_t> ();
+}
+
+/**
  * @brief Returns the workout root row (the single top-level row).
  *
  * @return The root row item, or null when the model carries no workout.
@@ -294,25 +319,26 @@ void WorkoutModel::appendInterval (QStandardItem *parentItem,
       appendInterval (item, std::move (subIntervalPath));
     }
 
-  // Add repeats
+  // Add repeats; each row carries the repeat's index so the UI can map a
+  // selected repeat row back to its repeat and its editable panel.
   const auto &repeats{ interval->getRepeats () };
-  if (!repeats.empty ())
+  for (std::size_t index{ 0 }; index < repeats.size (); ++index)
     {
-      for (const auto &repeat : repeats)
-        {
-          auto *repeatItem = new QStandardItem (
-              QString (tr ("Repeat %0x").arg (repeat.times)));
-          repeatItem->setEditable (false);
-          repeatItem->setData (std::to_underlying (NodeType::RepeatType),
-                               std::to_underlying (Roles::NodeRole));
-          repeatItem->setData (QVariant::fromValue (path),
-                               std::to_underlying (Roles::PathRole));
-          repeatItem->setData (
-              QIcon::fromTheme (QIcon::ThemeIcon::ObjectRotateRight),
-              Qt::DecorationRole);
-          setRowHeight (*repeatItem);
-          item->appendRow (repeatItem);
-        }
+      const auto &repeat{ repeats.at (index) };
+      auto *repeatItem
+          = new QStandardItem (QString (tr ("Repeat %0x").arg (repeat.times)));
+      repeatItem->setEditable (false);
+      repeatItem->setData (std::to_underlying (NodeType::RepeatType),
+                           std::to_underlying (Roles::NodeRole));
+      repeatItem->setData (QVariant::fromValue (path),
+                           std::to_underlying (Roles::PathRole));
+      repeatItem->setData (QVariant::fromValue (index),
+                           std::to_underlying (Roles::RepeatIndexRole));
+      repeatItem->setData (
+          QIcon::fromTheme (QIcon::ThemeIcon::ObjectRotateRight),
+          Qt::DecorationRole);
+      setRowHeight (*repeatItem);
+      item->appendRow (repeatItem);
     }
 }
 

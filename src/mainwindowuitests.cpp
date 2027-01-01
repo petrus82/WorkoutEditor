@@ -357,60 +357,111 @@ QScrollArea *MainWindowUITests::intervalPanelScrollArea (MainWindowUI &window)
 { return window.m_intervalPanelScrollArea; }
 
 /**
- * @brief Test-only observability accessor: the repeat Begin combo.
+ * @brief Test-only observability accessor: the repeat group's Add button.
  *
  * @param window The window to observe.
- * @return The repeat group's begin-boundary combo; assigned during
- *         construction.
- */
-QComboBox *MainWindowUITests::repeatBegin (MainWindowUI &window)
-{ return window.m_repeatBegin; }
-
-/**
- * @brief Test-only observability accessor: the repeat End combo.
- *
- * @param window The window to observe.
- * @return The repeat group's end-boundary combo; assigned during
- *         construction.
- */
-QComboBox *MainWindowUITests::repeatEnd (MainWindowUI &window)
-{ return window.m_repeatEnd; }
-
-/**
- * @brief Test-only observability accessor: the repeat times spinbox.
- *
- * @param window The window to observe.
- * @return The repeat group's times spinbox; assigned during construction.
- */
-QSpinBox *MainWindowUITests::repeatTimes (MainWindowUI &window)
-{ return window.m_repeatTimes; }
-
-/**
- * @brief Test-only observability accessor: the repeat add button.
- *
- * @param window The window to observe.
- * @return The repeat group's Add button; assigned during construction.
+ * @return The prototype frame's Add button; assigned during construction.
  */
 QPushButton *MainWindowUITests::addRepeatButton (MainWindowUI &window)
 { return window.m_addRepeatButton; }
 
 /**
- * @brief Test-only observability accessor: the repeat remove button.
+ * @brief Test-only observability accessor: the repeat panel count.
  *
  * @param window The window to observe.
- * @return The repeat group's Remove button; assigned during construction.
+ * @return The number of repeat panels stacked in the repeat group.
  */
-QPushButton *MainWindowUITests::removeRepeatButton (MainWindowUI &window)
-{ return window.m_removeRepeatButton; }
+int MainWindowUITests::repeatPanelCount (MainWindowUI &window)
+{ return static_cast<int> (window.m_repeatPanels.size ()); }
 
 /**
- * @brief Test-only observability accessor: the repeat list view.
+ * @brief Test-only observability accessor: a repeat panel's begin combo.
  *
  * @param window The window to observe.
- * @return The repeat group's list view; assigned during construction.
+ * @param index The repeat's index within the selected interval's repeats.
+ * @return The panel's begin-boundary combo, or nullptr when no panel exists at
+ *         @p index.
  */
-QListView *MainWindowUITests::repeatList (MainWindowUI &window)
-{ return window.m_repeatList; }
+QComboBox *MainWindowUITests::repeatPanelBegin (MainWindowUI &window,
+                                                std::size_t index)
+{
+  return index < window.m_repeatPanels.size ()
+             ? window.m_repeatPanels.at (index).begin
+             : nullptr;
+}
+
+/**
+ * @brief Test-only observability accessor: a repeat panel's end combo.
+ *
+ * @param window The window to observe.
+ * @param index The repeat's index within the selected interval's repeats.
+ * @return The panel's end-boundary combo, or nullptr when no panel exists at
+ *         @p index.
+ */
+QComboBox *MainWindowUITests::repeatPanelEnd (MainWindowUI &window,
+                                              std::size_t index)
+{
+  return index < window.m_repeatPanels.size ()
+             ? window.m_repeatPanels.at (index).end
+             : nullptr;
+}
+
+/**
+ * @brief Test-only observability accessor: a repeat panel's times spinbox.
+ *
+ * @param window The window to observe.
+ * @param index The repeat's index within the selected interval's repeats.
+ * @return The panel's times spinbox, or nullptr when no panel exists at
+ *         @p index.
+ */
+QSpinBox *MainWindowUITests::repeatPanelTimes (MainWindowUI &window,
+                                               std::size_t index)
+{
+  return index < window.m_repeatPanels.size ()
+             ? window.m_repeatPanels.at (index).times
+             : nullptr;
+}
+
+/**
+ * @brief Test-only observability accessor: a repeat panel's remove button.
+ *
+ * @param window The window to observe.
+ * @param index The repeat's index within the selected interval's repeats.
+ * @return The panel's remove button, or nullptr when no panel exists at
+ *         @p index.
+ */
+QPushButton *MainWindowUITests::repeatPanelRemoveButton (MainWindowUI &window,
+                                                         std::size_t index)
+{
+  return index < window.m_repeatPanels.size ()
+             ? window.m_repeatPanels.at (index).remove
+             : nullptr;
+}
+
+/**
+ * @brief Test-only observability accessor: a repeat panel's frame.
+ *
+ * @param window The window to observe.
+ * @param index The repeat's index within the selected interval's repeats.
+ * @return The panel's QFrame, or nullptr when no panel exists at @p index.
+ */
+QFrame *MainWindowUITests::repeatPanelFrame (MainWindowUI &window,
+                                             std::size_t index)
+{
+  return index < window.m_repeatPanels.size ()
+             ? window.m_repeatPanels.at (index).frame
+             : nullptr;
+}
+
+/**
+ * @brief Test-only observability accessor: the repeat panel container.
+ *
+ * @param window The window to observe.
+ * @return The container the repeat panels are stacked in; assigned during
+ *         construction.
+ */
+QWidget *MainWindowUITests::repeatPanelContainer (MainWindowUI &window)
+{ return window.m_repeatPanelContainer; }
 
 /**
  * @brief Test-only observability accessor: the top-level remove action.

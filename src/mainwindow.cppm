@@ -261,7 +261,12 @@ private:
 
   void onViewIntervalSelected (const Workouts::Interval *interval);
 
-  void selectInterval (std::vector<std::size_t> path, NodeType nodeType);
+  // Makes the given path and node kind the current selection. @p repeatIndex
+  // is a repeat row's repeat index, stored for the selection; when it resolves
+  // to one of the panel interval's repeats, that repeat's frame is
+  // highlighted.
+  void selectInterval (std::vector<std::size_t> path, NodeType nodeType,
+                       std::optional<std::size_t> repeatIndex = std::nullopt);
 
   void clearIntervalSelection ();
 
@@ -271,9 +276,13 @@ private:
 
   // Fills the interval panel from @p interval. The top-level target spinboxes
   // show the interval's targets; @p highlightSubIndex, when it resolves to one
-  // of the interval's sub-intervals, highlights that sub-interval's frame.
+  // of the interval's sub-intervals, highlights that sub-interval's frame, and
+  // @p highlightRepeatIndex, when it resolves to one of the interval's
+  // repeats, highlights that repeat's frame.
   void populateIntervalPanel (Workouts::Interval *interval,
                               std::optional<std::size_t> highlightSubIndex
+                              = std::nullopt,
+                              std::optional<std::size_t> highlightRepeatIndex
                               = std::nullopt);
 
   // Fills the workout panel from the workout: name, notes and the
@@ -306,24 +315,34 @@ private:
                                   std::optional<std::size_t> highlightSubIndex
                                   = std::nullopt);
 
-  // Populates the repeat boundary combos: the parent interval is always a
-  // valid anchor (index -1), followed by one entry per sub-interval. The
-  // item data carries the anchor index that Repeat::begin/end expect.
-  void populateRepeatControls (Workouts::Interval *interval);
-
-  // Lists the selected interval's repeats. The row order matches the
-  // workout's repeat order, so the selected row is the repeat's index.
-  void populateRepeatList (const Workouts::Interval *interval);
-
-  bool hasRepeatSelection () const;
+  // Rebuilds the repeat panels: one editable panel (a QFrame with begin/end
+  // boundary combos, a times spinbox and a remove button) per repeat of
+  // @p interval, stacked above the group's persistent Add button. A null
+  // interval clears the panels. @p highlightRepeatIndex, when it resolves to
+  // one of the repeats, marks that repeat's frame as selected.
+  void populateRepeatPanels (const Workouts::Interval *interval,
+                             std::optional<std::size_t> highlightRepeatIndex
+                             = std::nullopt);
 
   void updateButtonStates ();
 
-  // Mirrors the repeat selected in the list into the panel: the boundary
-  // combos select the item carrying the repeat's anchor and the times
-  // spinbox shows the repeat count. The list rows follow the workout's
-  // repeat order, so the selected row is the repeat's index.
-  void onRepeatListSelectionChanged ();
+  // Writes a repeat panel's begin boundary to that repeat. An anchor above the
+  // repeat's end would make the sequence invalid, so such an edit is ignored.
+  // @p index is the repeat's index within the panel interval's repeats; @p row
+  // is the combo row whose item data carries the anchor.
+  void onRepeatPanelBeginChanged (std::size_t index, int row);
+
+  // Writes a repeat panel's end boundary to that repeat. An anchor below the
+  // repeat's begin would make the sequence invalid, so such an edit is
+  // ignored.
+  // @p index is the repeat's index within the panel interval's repeats; @p row
+  // is the combo row whose item data carries the anchor.
+  void onRepeatPanelEndChanged (std::size_t index, int row);
+
+  // Writes a repeat panel's times to that repeat. The tree row's label follows
+  // on the next refresh. @p index is the repeat's index within the panel
+  // interval's repeats.
+  void onRepeatPanelTimesChanged (std::size_t index, int value);
 
   // Writes a sub-interval panel's low target to that sub-interval. Raising the
   // low value above the panel's high value raises the high value with it, so
@@ -349,9 +368,6 @@ private:
   // missing from the combos (a sub-interval removed after the repeat was
   // stored) falls back to the parent, which is always offered first.
   static void selectRepeatAnchor (QComboBox &box, std::ptrdiff_t anchor);
-
-  // Writes a stored repeat's boundaries and times into the panel widgets.
-  void applyRepeatToControls (const Workouts::Repeat &repeat);
 
   // --- Mutation actions (writes go through the workoutlib public API) ---
 
@@ -447,23 +463,23 @@ private:
   // rebuilds the sub-interval panels so its editable panel appears.
   void addSubIntervalAction ();
 
-  // Adds the repeat configured in the panel (Begin, End, Times) to the
-  // selected interval. The boundary anchors come from the combos' item
-  // data: -1 is the parent interval, 0.. are sub-interval indices.
+  // Appends the default repeat (parent..parent at the default times) to the
+  // panel interval, then rebuilds the repeat panels so its editable panel
+  // appears.
   void addRepeatAction ();
 
-  // Removes the repeat selected in the panel's repeat list from the
-  // selected interval.
-  void removeRepeatAction ();
+  // Removes the repeat at @p index from the panel interval and rebuilds the
+  // repeat panels.
+  void removeRepeatPanelAction (std::size_t index);
 
   void refreshModelAndView ();
 
   // Reloads the tree model and the plot from the workout while preserving the
   // current selection: the tree-selection signal is blocked across the reload
-  // and the selected row is restored silently, so the interval panel is not
-  // repopulated (and its sub-interval panels not rebuilt) by the refresh. Used
-  // by the sub-interval panel edits, which must not tear down the panel being
-  // edited.
+  // and the selected row (an interval row or a repeat row) is restored
+  // silently, so the interval panel is not repopulated (and its sub-interval
+  // and repeat panels not rebuilt) by the refresh. Used by the panel edits,
+  // which must not tear down the panel being edited.
   void refreshModelAndViewPreservingSelection ();
 
 private:
@@ -513,6 +529,16 @@ private:
           QFrame#subIntervalPanelFrame[selected="true"] {
               border: 1px solid palette(highlight);
           }
+
+          QFrame#repeatPanelFrame {
+              background-color: palette(midlight);
+              border: 1px solid palette(mid);
+              border-radius: 6px;
+          }
+
+          QFrame#repeatPanelFrame[selected="true"] {
+              border: 1px solid palette(highlight);
+          }
       )");
   static constexpr QMargins layoutMargin{ 16, 12, 16, 16 };
   // Margins shared by the property-panel group boxes.
@@ -529,14 +555,16 @@ private:
   static constexpr int fieldSpacing{ 25 };
   static constexpr int formHorizontalSpacing{ 12 };
   static constexpr int statisticsRowSpacing{ 30 };
-  static constexpr int repeatDetailMargin{ 6 };
-  static constexpr int repeatDetailSpacing{ 10 };
   // Extra height slack so the notes editor shows two full text lines.
   static constexpr int notesPadding{ 12 };
   // Height of the full-width spacer between the sub-interval stack and the Add
   // button, marking the Add button as belonging to the interval rather than to
   // the sub-interval frame above it.
   static constexpr int subIntervalSpacerHeight{ 12 };
+  // Height of the full-width spacer between the repeat frame stack and the Add
+  // button, marking the Add button as belonging to the interval rather than to
+  // the repeat frame above it.
+  static constexpr int repeatSpacerHeight{ 12 };
   static constexpr int leftPanelWidth{ 260 };
   static constexpr int centerPanelWidth{ 900 };
   static constexpr int rightPanelWidth{ 310 };
@@ -578,6 +606,18 @@ private:
     QPushButton *remove{ nullptr };
   };
 
+  // The widgets of one repeat panel: the QFrame hosting them, its begin and
+  // end boundary combos, its times spinbox and its remove button. One panel
+  // exists per repeat (see m_repeatPanels).
+  struct RepeatPanel
+  {
+    QFrame *frame{ nullptr };
+    QComboBox *begin{ nullptr };
+    QComboBox *end{ nullptr };
+    QSpinBox *times{ nullptr };
+    QPushButton *remove{ nullptr };
+  };
+
   // Right-panel stack and interval-panel widgets (assigned during
   // construction; handlers only run once the window is built).
   QStackedWidget *m_rightPanelStack{ nullptr };
@@ -606,13 +646,13 @@ private:
   QWidget *m_subIntervalPanelContainer{ nullptr };
   QVBoxLayout *m_subIntervalPanelLayout{ nullptr };
   std::vector<SubIntervalPanel> m_subIntervalPanels;
-  QComboBox *m_repeatBegin{ nullptr };
-  QComboBox *m_repeatEnd{ nullptr };
-  QSpinBox *m_repeatTimes{ nullptr };
+  // The persistent Add button of the repeat group. One editable panel per
+  // repeat is stacked above it, rebuilt from the selected interval's repeats
+  // whenever the selection changes.
   QPushButton *m_addRepeatButton{ nullptr };
-  QPushButton *m_removeRepeatButton{ nullptr };
-  QListView *m_repeatList{ nullptr };
-  QStandardItemModel *m_repeatListModel{ nullptr };
+  QWidget *m_repeatPanelContainer{ nullptr };
+  QVBoxLayout *m_repeatPanelLayout{ nullptr };
+  std::vector<RepeatPanel> m_repeatPanels;
   QAction *m_removeIntervalAction{ nullptr };
   QAction *m_newAction{ nullptr };
   QAction *m_saveAction{ nullptr };
@@ -637,9 +677,11 @@ private:
   ZoneColors m_zoneColors{ m_appSettings };
 
   // Current selection: the interval path (top-level index followed by
-  // sub-interval indices) and the node kind of the selected row.
+  // sub-interval indices), the node kind of the selected row, and — for a
+  // repeat row — the repeat's index within its owning interval's repeats.
   std::vector<std::size_t> m_selectedPath;
   NodeType m_selectedNodeType{ NodeType::WorkoutType };
+  std::optional<std::size_t> m_selectedRepeatIndex{ std::nullopt };
 
   // Suppresses field write-back while the panel is populated on selection.
   bool m_populatingFields{ false };
@@ -795,17 +837,29 @@ public:
   // The scroll area the interval panel is hosted in.
   static QScrollArea *intervalPanelScrollArea (MainWindowUI &window);
 
-  static QComboBox *repeatBegin (MainWindowUI &window);
-
-  static QComboBox *repeatEnd (MainWindowUI &window);
-
-  static QSpinBox *repeatTimes (MainWindowUI &window);
-
+  // The repeat group's persistent Add button (lives in a prototype frame).
   static QPushButton *addRepeatButton (MainWindowUI &window);
 
-  static QPushButton *removeRepeatButton (MainWindowUI &window);
+  // The number of repeat panels currently stacked in the group.
+  static int repeatPanelCount (MainWindowUI &window);
 
-  static QListView *repeatList (MainWindowUI &window);
+  // The widgets of the repeat panel at @p index; nullptr when there is no
+  // panel at that index.
+  static QComboBox *repeatPanelBegin (MainWindowUI &window, std::size_t index);
+
+  static QComboBox *repeatPanelEnd (MainWindowUI &window, std::size_t index);
+
+  static QSpinBox *repeatPanelTimes (MainWindowUI &window, std::size_t index);
+
+  static QPushButton *repeatPanelRemoveButton (MainWindowUI &window,
+                                               std::size_t index);
+
+  // The QFrame of the repeat panel at @p index; nullptr when there is no
+  // panel at that index.
+  static QFrame *repeatPanelFrame (MainWindowUI &window, std::size_t index);
+
+  // The container the repeat panels are stacked in.
+  static QWidget *repeatPanelContainer (MainWindowUI &window);
 
   static QAction *removeIntervalAction (MainWindowUI &window);
 

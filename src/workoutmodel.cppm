@@ -32,6 +32,10 @@ public:
   // Defaults to WorkoutType for items without node metadata.
   static NodeType nodeType (const QStandardItem *item);
 
+  // Read-only locator: the repeat index stored on a repeat tree item.
+  // nullopt for items that are not repeat rows or carry no index.
+  static std::optional<std::size_t> repeatIndexOf (const QStandardItem *item);
+
   // The workout root row (the single top-level row), or null when the
   // model carries no workout.
   QStandardItem *workoutItem () const;
@@ -68,6 +72,7 @@ private:
   {
     NodeRole = Qt::UserRole + 1,
     PathRole = Qt::UserRole + 2,
+    RepeatIndexRole = Qt::UserRole + 3,
   };
 
   // Tree row height in pixels (SizeHintRole).

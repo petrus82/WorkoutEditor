@@ -651,42 +651,48 @@ QFrame *MainWindowUI::intervalPanel ()
       = getQtObjectPtr<QGroupBox> (tr ("Repeats"), intervalFrame);
   auto *repeatLayout = getQtObjectPtr<QGridLayout> (repeatGroup);
 
-  auto *repeatDetailLayout = getQtObjectPtr<QFormLayout> ();
-  repeatDetailLayout->setContentsMargins (
-      repeatDetailMargin, repeatDetailMargin, repeatDetailMargin,
-      repeatDetailMargin);
-  repeatDetailLayout->setVerticalSpacing (repeatDetailSpacing);
-  m_repeatBegin = getQtObjectPtr<QComboBox> (repeatGroup);
-  m_repeatEnd = getQtObjectPtr<QComboBox> (repeatGroup);
-  m_repeatTimes = getQtObjectPtr<QSpinBox> (repeatGroup);
-  m_repeatTimes->setRange (1, maxRepeatCount);
-  repeatDetailLayout->addRow (tr ("Begin"), m_repeatBegin);
-  repeatDetailLayout->addRow (tr ("End"), m_repeatEnd);
-  repeatDetailLayout->addRow (tr ("Times"), m_repeatTimes);
-  repeatLayout->addLayout (repeatDetailLayout, 0, 0, 1, 0);
+  // One editable panel per repeat is stacked in the container; the panels are
+  // rebuilt from the selected interval's repeats whenever the selection
+  // changes. With no repeats the container is empty and only the Add button is
+  // visible.
+  m_repeatPanelContainer = getQtObjectPtr<QWidget> (repeatGroup);
+  m_repeatPanelLayout = getQtObjectPtr<QVBoxLayout> (m_repeatPanelContainer);
+  // Zero margins so the stacked panels stretch to the group's full width,
+  // exactly like the add button's prototype frame: both the panels and the
+  // prototype inset their glyph buttons by the same groupBoxMargins, so the
+  // buttons render at the same width.
+  m_repeatPanelLayout->setContentsMargins (0, 0, 0, 0);
+  repeatLayout->addWidget (m_repeatPanelContainer, 0, 0);
+
+  // Full-width spacer between the repeat stack and the Add button: it marks
+  // the Add button as belonging to the interval rather than to the repeat
+  // frame above it. It stretches to the grid's full width. QLayout::addItem
+  // takes ownership of the item it is given; QSpacerItem is not a QObject, so
+  // it cannot go through getQtObjectPtr, hence this justified suppression.
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+  auto *repeatSpacer
+      = new QSpacerItem (repeatSpacerHeight, repeatSpacerHeight,
+                         QSizePolicy::MinimumExpanding, QSizePolicy::Fixed);
+  repeatLayout->addItem (repeatSpacer, 1, 0);
+
+  // The add button lives in a prototype repeat frame: carrying the same frame
+  // styling as each repeat panel gives the button the same visual standing as
+  // the panels' remove buttons and marks it as creating the next repeat. The
+  // glyph-only plain plus character stands in for a word label and spans the
+  // frame's full width.
+  auto *addRepeatFrame = getQtObjectPtr<QFrame> (repeatGroup);
+  addRepeatFrame->setObjectName ("repeatPanelFrame");
+  addRepeatFrame->setFrameShape (QFrame::NoFrame);
+  auto *addRepeatFrameLayout = getQtObjectPtr<QGridLayout> (addRepeatFrame);
+  addRepeatFrameLayout->setContentsMargins (groupBoxMargins);
   auto *addRepeatButton
-      = getQtObjectPtr<QPushButton> (tr ("&Add"), repeatGroup);
+      = getQtObjectPtr<QPushButton> (QStringLiteral ("+"), addRepeatFrame);
   m_addRepeatButton = addRepeatButton;
   QObject::connect (addRepeatButton, &QPushButton::clicked, this,
                     &MainWindowUI::addRepeatAction);
-  repeatLayout->addWidget (addRepeatButton, 1, 0);
-  auto *removeRepeatButton
-      = getQtObjectPtr<QPushButton> (tr ("&Remove"), repeatGroup);
-  m_removeRepeatButton = removeRepeatButton;
-  removeRepeatButton->setEnabled (false);
-  QObject::connect (removeRepeatButton, &QPushButton::clicked, this,
-                    &MainWindowUI::removeRepeatAction);
-  repeatLayout->addWidget (removeRepeatButton, 1, 1);
-  m_repeatList = getQtObjectPtr<QListView> (repeatGroup);
-  m_repeatListModel = getQtObjectPtr<QStandardItemModel> (m_repeatList);
-  m_repeatList->setModel (m_repeatListModel);
-  repeatLayout->addWidget (m_repeatList, 2, 0, 1, 2);
-  // The repeat list selection drives both the Remove button state and the
-  // Begin/End/Times widgets; the handlers take no arguments, so the
-  // selection payload is dropped.
-  QObject::connect (m_repeatList->selectionModel (),
-                    &QItemSelectionModel::selectionChanged, this,
-                    &MainWindowUI::onRepeatListSelectionChanged);
+  addRepeatFrameLayout->addWidget (addRepeatButton, 0, 0);
+  repeatLayout->addWidget (addRepeatFrame, 2, 0);
+
   intervalLayout->addWidget (repeatGroup);
 
   // Keep sections at the top instead of stretching them vertically.

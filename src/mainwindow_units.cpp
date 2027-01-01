@@ -148,8 +148,10 @@ void MainWindowUI::onWorkoutTypeChanged ()
   refreshModelAndView ();
   rebindCapacitySpinbox ();
   populateIntensityUnitBox ();
-  // The old basis' intervals are gone, so any sub-interval panels are stale.
+  // The old basis' intervals are gone, so any sub-interval and repeat panels
+  // are stale.
   populateSubIntervalPanels (nullptr);
+  populateRepeatPanels (nullptr);
 }
 
 /**

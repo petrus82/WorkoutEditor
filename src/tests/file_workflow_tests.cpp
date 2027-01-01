@@ -23,7 +23,6 @@ constexpr int twoIntervalCount{ 2 };
 constexpr int editedIntensityPercentFtp{ 55 };
 constexpr double editedDurationMinutes{ 2.0 };
 constexpr int editedFtpWatts{ 250 };
-constexpr int firstRepeatRow{ 0 };
 
 Workouts::Workout makeFileWorkout ()
 {
@@ -714,15 +713,17 @@ void registerFileWorkflowTests ()
                               "interval selected for a repeat");
           editEnablesSave ("a repeat added", [&fixture]
                              { fixture.addRepeatButton ()->click (); });
-          editEnablesSave (
-              "a repeat removed",
-              [&fixture, &checks]
-                {
-                  checks.requireTrue (
-                      selectRepeatRow (*fixture.repeatList (), firstRepeatRow),
-                      "repeat row selected for removal");
-                  fixture.removeRepeatButton ()->click ();
-                });
+          editEnablesSave ("a repeat removed",
+                           [&fixture, &checks]
+                             {
+                               auto *removeButton{
+                                 fixture.repeatPanelRemoveButton (0),
+                               };
+                               checks.requireNotNull (
+                                   removeButton,
+                                   "repeat panel remove button exists");
+                               removeButton->click ();
+                             });
           editEnablesSave (
               "a capacity edit", [&fixture]
                 { fixture.capacitySpinBox ()->setValue (editedFtpWatts); });

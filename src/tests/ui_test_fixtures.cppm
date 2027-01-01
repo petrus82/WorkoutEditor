@@ -80,11 +80,6 @@ export int intensityUnitIndex (QComboBox &box, Workouts::IntensityUnit unit);
 // module implementation unit.
 export bool selectRepeatBoundary (QComboBox &box, int anchorIndex);
 
-// Selects the repeat-list row at the given row index; the row order
-// matches the workout's repeat order. Defined in the module implementation
-// unit.
-export bool selectRepeatRow (QListView &list, int rowIndex);
-
 // Defined in the module implementation unit.
 export bool nearlyEqual (double left, double right);
 
@@ -321,12 +316,27 @@ public:
 
   // The scroll area the interval panel is hosted in.
   QScrollArea *intervalPanelScrollArea () noexcept;
-  QComboBox *repeatBegin () noexcept;
-  QComboBox *repeatEnd () noexcept;
-  QSpinBox *repeatTimes () noexcept;
+
+  // The repeat group's persistent Add button (lives in a prototype frame).
   QPushButton *addRepeatButton () noexcept;
-  QPushButton *removeRepeatButton () noexcept;
-  QListView *repeatList () noexcept;
+
+  // The number of repeat panels stacked in the repeat group.
+  int repeatPanelCount () noexcept;
+
+  // The widgets of the repeat panel at @p index; nullptr when no panel exists
+  // at that index.
+  QComboBox *repeatPanelBegin (std::size_t index) noexcept;
+  QComboBox *repeatPanelEnd (std::size_t index) noexcept;
+  QSpinBox *repeatPanelTimes (std::size_t index) noexcept;
+  QPushButton *repeatPanelRemoveButton (std::size_t index) noexcept;
+
+  // The QFrame of the repeat panel at @p index; nullptr when no panel exists
+  // at that index.
+  QFrame *repeatPanelFrame (std::size_t index) noexcept;
+
+  // The container the repeat panels are stacked in.
+  QWidget *repeatPanelContainer () noexcept;
+
   QAction *removeIntervalAction () noexcept;
 
   QLineEdit *workoutNameEdit () noexcept;
@@ -377,6 +387,11 @@ public:
   bool selectRow (const QModelIndex &index);
 
   bool selectInterval (const std::vector<std::size_t> &path);
+
+  // Selects the tree row of the repeat at @p repeatIndex under the interval
+  // at @p path.
+  bool selectRepeatNode (const std::vector<std::size_t> &path,
+                         std::size_t repeatIndex);
 
   bool selectIntensityUnit (Workouts::IntensityUnit unit);
 

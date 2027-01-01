@@ -129,31 +129,6 @@ bool selectRepeatBoundary (QComboBox &box, int anchorIndex)
 }
 
 /**
- * @brief Selects the repeat-list row at the given row index.
- *
- * @param list The repeat list view.
- * @param rowIndex The 0-based row to select; the row order matches the
- *        workout's repeat order.
- * @return true when the row exists and is now selected, false when the list or
- *         its models are missing or the row is out of range.
- */
-bool selectRepeatRow (QListView &list, int rowIndex)
-{
-  if (list.model () == nullptr || list.selectionModel () == nullptr)
-    {
-      return false;
-    }
-  const auto index{ list.model ()->index (rowIndex, 0) };
-  if (!index.isValid ())
-    {
-      return false;
-    }
-  list.selectionModel ()->select (index, QItemSelectionModel::ClearAndSelect
-                                             | QItemSelectionModel::Rows);
-  return true;
-}
-
-/**
  * @brief Compares two doubles within the fixture's tolerance.
  *
  * @param left The first value.
@@ -441,52 +416,76 @@ QScrollArea *MainWindowFixture::intervalPanelScrollArea () noexcept
 { return MainWindowUITests::intervalPanelScrollArea (m_window); }
 
 /**
- * @brief Test-only accessor for the repeat begin-boundary combo box.
+ * @brief Test-only accessor for the repeat group's add button.
  *
- * @return The begin-boundary selector, or null if absent.
- */
-QComboBox *MainWindowFixture::repeatBegin () noexcept
-{ return MainWindowUITests::repeatBegin (m_window); }
-
-/**
- * @brief Test-only accessor for the repeat end-boundary combo box.
- *
- * @return The end-boundary selector, or null if absent.
- */
-QComboBox *MainWindowFixture::repeatEnd () noexcept
-{ return MainWindowUITests::repeatEnd (m_window); }
-
-/**
- * @brief Test-only accessor for the repeat times spin box.
- *
- * @return The times editor, or null if absent.
- */
-QSpinBox *MainWindowFixture::repeatTimes () noexcept
-{ return MainWindowUITests::repeatTimes (m_window); }
-
-/**
- * @brief Test-only accessor for the add-repeat button.
- *
- * @return The add button, or null if absent.
+ * @return The prototype frame's add button, or null if absent.
  */
 QPushButton *MainWindowFixture::addRepeatButton () noexcept
 { return MainWindowUITests::addRepeatButton (m_window); }
 
 /**
- * @brief Test-only accessor for the remove-repeat button.
+ * @brief Test-only accessor for the repeat panel count.
  *
- * @return The remove button, or null if absent.
+ * @return The number of repeat panels stacked in the repeat group.
  */
-QPushButton *MainWindowFixture::removeRepeatButton () noexcept
-{ return MainWindowUITests::removeRepeatButton (m_window); }
+int MainWindowFixture::repeatPanelCount () noexcept
+{ return MainWindowUITests::repeatPanelCount (m_window); }
 
 /**
- * @brief Test-only accessor for the repeat list view.
+ * @brief Test-only accessor for a repeat panel's begin-boundary combo box.
  *
- * @return The repeat list, or null if absent.
+ * @param index The repeat's index within the selected interval's repeats.
+ * @return The begin-boundary selector, or null if no panel exists at that
+ *         index.
  */
-QListView *MainWindowFixture::repeatList () noexcept
-{ return MainWindowUITests::repeatList (m_window); }
+QComboBox *MainWindowFixture::repeatPanelBegin (std::size_t index) noexcept
+{ return MainWindowUITests::repeatPanelBegin (m_window, index); }
+
+/**
+ * @brief Test-only accessor for a repeat panel's end-boundary combo box.
+ *
+ * @param index The repeat's index within the selected interval's repeats.
+ * @return The end-boundary selector, or null if no panel exists at that
+ *         index.
+ */
+QComboBox *MainWindowFixture::repeatPanelEnd (std::size_t index) noexcept
+{ return MainWindowUITests::repeatPanelEnd (m_window, index); }
+
+/**
+ * @brief Test-only accessor for a repeat panel's times spin box.
+ *
+ * @param index The repeat's index within the selected interval's repeats.
+ * @return The times editor, or null if no panel exists at that index.
+ */
+QSpinBox *MainWindowFixture::repeatPanelTimes (std::size_t index) noexcept
+{ return MainWindowUITests::repeatPanelTimes (m_window, index); }
+
+/**
+ * @brief Test-only accessor for a repeat panel's remove button.
+ *
+ * @param index The repeat's index within the selected interval's repeats.
+ * @return The remove button, or null if no panel exists at that index.
+ */
+QPushButton *
+MainWindowFixture::repeatPanelRemoveButton (std::size_t index) noexcept
+{ return MainWindowUITests::repeatPanelRemoveButton (m_window, index); }
+
+/**
+ * @brief Test-only accessor for a repeat panel's frame.
+ *
+ * @param index The repeat's index within the selected interval's repeats.
+ * @return The panel's frame, or null if no panel exists at that index.
+ */
+QFrame *MainWindowFixture::repeatPanelFrame (std::size_t index) noexcept
+{ return MainWindowUITests::repeatPanelFrame (m_window, index); }
+
+/**
+ * @brief Test-only accessor for the repeat panel container.
+ *
+ * @return The container the repeat panels are stacked in, or null if absent.
+ */
+QWidget *MainWindowFixture::repeatPanelContainer () noexcept
+{ return MainWindowUITests::repeatPanelContainer (m_window); }
 
 /**
  * @brief Test-only accessor for the remove-interval action.
@@ -739,6 +738,68 @@ bool MainWindowFixture::selectInterval (const std::vector<std::size_t> &path)
         }
     }
   return selectRow (index);
+}
+
+/**
+ * @brief Selects the tree row of a repeat under the interval at the path.
+ *
+ * @param path The 0-based row path from the workout root down to the owning
+ *        interval; every row must exist.
+ * @param repeatIndex The repeat's 0-based index within the owning interval's
+ *        repeats; the tree row carrying that index is selected.
+ * @return true when the interval and its repeat row resolve and the row is now
+ *         selected, false when the path is empty, the workout or model is
+ *         missing, any interval row is out of range, or no repeat row carries
+ *         @p repeatIndex.
+ */
+bool MainWindowFixture::selectRepeatNode (const std::vector<std::size_t> &path,
+                                          std::size_t repeatIndex)
+{
+  if (path.empty () || workout () == nullptr || treeModel () == nullptr)
+    {
+      return false;
+    }
+  if (!workout ()->intervalAt (path))
+    {
+      return false;
+    }
+
+  // Walk to the interval row exactly like selectInterval does.
+  QModelIndex index = treeModel ()->index (0, 0);
+  if (!index.isValid ())
+    {
+      return false;
+    }
+  for (const auto row : path)
+    {
+      if (row > static_cast<std::size_t> (std::numeric_limits<int>::max ()))
+        {
+          return false;
+        }
+      index = treeModel ()->index (static_cast<int> (row), 0, index);
+      if (!index.isValid ())
+        {
+          return false;
+        }
+    }
+
+  // The repeat rows are children of the interval row; find the one carrying
+  // the requested repeat index.
+  auto *item{ treeModel ()->itemFromIndex (index) };
+  if (item == nullptr)
+    {
+      return false;
+    }
+  for (int row{ 0 }; row < item->rowCount (); ++row)
+    {
+      auto *child{ item->child (row) };
+      if (WorkoutModel::nodeType (child) == NodeType::RepeatType
+          && WorkoutModel::repeatIndexOf (child) == repeatIndex)
+        {
+          return selectRow (treeModel ()->indexFromItem (child));
+        }
+    }
+  return false;
 }
 
 /**
