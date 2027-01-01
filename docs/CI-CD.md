@@ -8,8 +8,8 @@ and the two auxiliary workflows (`.github/workflows/coverage.yml`,
 
 ## Workflow architecture
 
-A single workflow (`ci.yml`) serves all triggers; there is no duplicated job
-logic between flows:
+The main workflow (`ci.yml`) serves all of its triggers; there is no
+duplicated job logic between flows:
 
 | Trigger | Behavior |
 | --- | --- |
