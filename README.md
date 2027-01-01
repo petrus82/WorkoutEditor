@@ -1,46 +1,90 @@
 # WorkoutEditor
 
 [![CI](https://github.com/petrus82/WorkoutEditor/actions/workflows/ci.yml/badge.svg)](https://github.com/petrus82/WorkoutEditor/actions/workflows/ci.yml)
+[![Coverage](https://github.com/petrus82/WorkoutEditor/actions/workflows/coverage.yml/badge.svg)](https://github.com/petrus82/WorkoutEditor/actions/workflows/coverage.yml)
+[![Sanitizers](https://github.com/petrus82/WorkoutEditor/actions/workflows/sanitizers.yml/badge.svg)](https://github.com/petrus82/WorkoutEditor/actions/workflows/sanitizers.yml)
 
-A Qt 6 desktop application for creating and editing cycling training sessions ("workouts"). It reads and writes Garmin FIT, Wahoo PLAN, ERG and MRC files through the [workoutlib](external/WorkoutLib) library and visualizes a workout as an interactive power chart with power-zone bands.
+WorkoutEditor is a desktop application for creating and editing cycling
+training sessions ("workouts"). It reads and writes the file formats used by
+Garmin and Wahoo training tools — FIT, PLAN, ERG and MRC — and shows every
+workout as an interactive power chart with power-zone bands.
 
-The codebase is written in C++23 with C++20 modules (`import std` included), built with CMake and Ninja.
+## Get the app
+
+Pre-built packages are attached to the
+[GitHub releases](https://github.com/petrus82/WorkoutEditor/releases):
+
+- **Windows** — `workouteditor-…-Windows.msi`: a self-contained installer
+  (the app bundles everything it needs) with clean install, uninstall and
+  upgrade.
+- **Linux** — `workouteditor-…-Linux.tar.gz`: extract the archive and run
+  `bin/workouteditor`. The tarball is not self-contained; the machine needs a
+  Qt 6 runtime (for example `qt6-base` on Debian/Ubuntu and Arch).
 
 ## Features
 
-### Workout editing
+### Building workouts
 
-- Workout-wide **power or heart-rate basis** with a capacity value: FTP in watts, or maximum heart rate in bpm.
-- Intensity units: absolute watts, %FTP and power zones (P1–P7) in power mode; bpm, %max HR and heart-rate zones (H1–H5) in heart-rate mode. Duration is entered in seconds or minutes (display-only conversion; the model stores seconds).
-- **Top-level intervals** with independent low and high intensity targets, **nested sub-intervals** at any depth, and **repeats** with begin/end anchors and a repeat count.
-- Workout statistics: duration, Bike Stress Score and Bike Intensity (the latter two stay placeholders while the library cannot compute them).
-- Every data mutation marks the workout dirty; the save actions are enabled exactly when unsaved changes exist on top of workout input.
+- Every workout is built around your **FTP** (functional threshold power) in
+  watts — the reference value that all intensities are set against.
+- Interval targets can be entered as **absolute watts**, as **%FTP**, or as
+  **power zones (P1–P7)**. Durations can be entered in seconds or minutes.
+- Workouts are built from **intervals**, each with its own low and high
+  target. Intervals can be **nested** inside one another to any depth (for
+  example, a set of repeats inside a warm-up), and **repeat blocks** run a
+  configurable number of times.
+- The statistics panel shows the workout's **total duration**, **Bike Stress
+  Score** (its overall training load) and **Bike Intensity** (how hard it is
+  relative to your FTP). Both scores show "—" until the workout can be
+  evaluated.
+- Unsaved changes are tracked: the save actions are enabled exactly when
+  there is something to save.
 
-### File handling
+### File formats
 
 - Open and save `.fit`, `.plan`, `.erg` and `.mrc` files.
-- The save dialog offers exactly the formats the current workout content can be written to: FIT and PLAN always; ERG only for power-only workouts without %FTP entries; MRC only for power-only workouts without absolute watts. Heart-rate, power-zone and mixed-power workouts are limited to FIT and PLAN.
-- Save targets are completed with the selected format's file extension when the typed name carries none; replacing an existing file is confirmed before it is overwritten.
-- ERG and MRC cannot store differing low and high intensity targets: a save to one of those formats asks whether to change the file format, save with the low values, save with the high values, or cancel.
+- The save dialog offers exactly the formats the workout's content can be
+  written to: FIT and PLAN always; ERG only when all targets are plain watts;
+  MRC only when all targets are plain %FTP. Workouts that mix both target
+  kinds or use power zones are limited to FIT and PLAN.
+- A typed file name is completed with the selected format's extension when it
+  carries none; replacing an existing file is confirmed before it is
+  overwritten.
+- ERG and MRC files cannot store differing low and high targets: saving to one
+  of them asks whether to switch the file format, keep the low values, keep
+  the high values, or cancel.
 
-### Interface and persistence
+### Interface
 
-- Three-panel layout: workout tree (left), interactive power chart (center), workout and interval property panels (right).
-- Power-zone colors are clickable and persisted; window geometry and state are restored on the next start. Both persist through `QSettings` (INI format, user scope).
+- Three-panel layout: the workout's structure on the left, an interactive
+  power chart in the middle, and the workout and interval property panels on
+  the right.
+- Power-zone colors are clickable and remembered; the window's size and state
+  are restored the next time the app starts.
 
-## Requirements
+Everything below is technical: building from source, running tests, and the
+toolchain details behind the Windows build.
+
+## Building from source
+
+The codebase is written in C++23 with C++20 modules (`import std` included),
+built with CMake and Ninja.
+
+Requirements:
 
 - CMake ≥ 4.4 and Ninja
 - Clang ≥ 22 (tested with 23) or GCC 16 — on Windows, clang targeting
   MinGW-w64/UCRT from the MSYS2 UCRT64 environment (see "Windows toolchain"
-  under Building)
+  below)
 - Qt 6 (Core, Gui, Widgets)
 - Garmin FIT C++ SDK (headers; required by workoutlib)
-- The workoutlib submodule (`external/WorkoutLib`, remote: `github.com/petrus82/workoutlib`) is built from source via `add_subdirectory` — no install step. A system-installed `workoutlib` package is only a fallback for checkouts without the submodule.
+- The workoutlib submodule (`external/WorkoutLib`, remote:
+  `github.com/petrus82/workoutlib`) is built from source via
+  `add_subdirectory` — no install step. A system-installed `workoutlib`
+  package is only a fallback for checkouts without the submodule.
 
-workoutlib's own test suite additionally needs gtest, libmd and Java with the SDK's `FitCSVTool.jar`; those are not needed to build the editor.
-
-## Building
+workoutlib's own test suite additionally needs gtest, libmd and Java with the
+SDK's `FitCSVTool.jar`; those are not needed to build the editor.
 
 ```bash
 git submodule update --init          # fresh clone without the submodule
@@ -61,7 +105,6 @@ Presets:
 | `Clang MinGW Debug Build` | `build/` | Windows; MSYS2 UCRT64 clang++ (see below) |
 | `Clang MinGW Release Build` | `build-release/` | Windows; Release — the build type CI ships |
 | `Clang Debug Sanitizers` | `build-asan/` | ASan/UBSan/LSan for the test binary; coverage disabled |
-| `MSVC Debug Build` | `build/` | reference only — MSVC hits the modules ICE below |
 
 LTO is only enabled for Release builds.
 
@@ -112,6 +155,10 @@ ctest -R Tests                                       # via ctest
 
 The suites cover the test registry and fixtures themselves, the workout library bindings, the UI flow (open/save/new, dirty tracking, save filters), low/high target editing and the save guard, repeats, axis rendering, workout-type changes and settings.
 
+The Sanitizers workflow (badge above) additionally runs the suite on every
+push to `master` with ASan/UBSan/LSan enabled (`ENABLE_SANITIZERS`, Clang
+only); any detected issue fails the run.
+
 ## Coverage
 
 Clang builds only (and not in sanitizer builds): the `Tests` binary is instrumented with `-fprofile-instr-generate -fcoverage-mapping`.
@@ -121,6 +168,9 @@ ninja -C build coverage_target
 ```
 
 This runs the test binary, merges the profiles and exports `build/lcov.info` (plus a production-only report) via `llvm-cov`. `ctest` does not depend on this target — run it explicitly to refresh the coverage data. For the VS Code Coverage Gutters extension: base dir `build`, report file `lcov.info`.
+
+The Coverage workflow (badge above) runs the same target on every push to
+`master` and reports the coverage percentages in the job summary.
 
 ## Project structure
 
@@ -137,19 +187,6 @@ src/tests/                test module units, fixtures and the test entry point (
 external/WorkoutLib/      workoutlib submodule
 cmake/                    toolchains, std-module gate and coverage helpers
 ```
-
-Module conventions:
-
-- `.cppm` interface units hold declarations and data; `.cpp` implementation units (first line `module X;`) hold the function definitions, each with a Doxygen comment.
-- An implementation unit cannot `import` its own module; it re-imports everything its bodies use (imports are not transitive). Templates, concepts, constexpr data and enums stay in the `.cppm`.
-- CMake wiring: app implementation units go in `SOURCE_FILES`, test implementation units in `TEST_SOURCE_FILES` (which also pulls in `SOURCE_FILES`, because `Tests` compiles the app module interfaces).
-- Tests reach into private members via `friend class` declarations — `WorkoutViewTests` (in `workoutview`) and `MainWindowUITests` (in `mainwindow`). Test classes keep these exact names.
-
-## Code style and static analysis
-
-- `.clang-format` is the authoritative formatting configuration; format modified C++ files before committing: `clang-format -i <files>`.
-- `.clang-tidy` defines the check set (`clang-analyzer-*`, `cppcoreguidelines-*`, `performance-*`, `readability-*`); clangd reads the same file, so the checks stay a single source of truth. Run `clang-tidy -p build <file>` (one invocation per file) against the build compilation database — `clangd --check` can crash on module units.
-- Conventions the checks enforce: no magic numbers (named constants; tests reuse `PowerValues`, `HeartRateValues` and `StatisticsValues` from the fixtures), `std::expected` for fallible operations, and span indexing via `Workouts::spanAt` (C++26's `std::span::at()` is unavailable).
 
 ## Development environment
 
