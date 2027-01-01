@@ -16,7 +16,9 @@
 # Retention policy: keeps only the most recent completed run of every
 # workflow and deletes all older runs - their logs and artifacts go with
 # them. In-progress and queued runs are never touched. GitHub Releases and
-# their assets are independent of workflow runs and unaffected.
+# their assets are independent of workflow runs and unaffected. Exception:
+# Cleanup deletes all completed predecessors of itself (the run performing
+# the cleanup is the keeper), so its history converges to a single run.
 #
 # Implementation: pure GitHub REST API via the runner's preinstalled gh CLI
 # with the workflow's GITHUB_TOKEN - no checkout, no third-party actions, no
@@ -90,6 +92,13 @@ jobs:
           while IFS='|' read -r workflow_id workflow_name; do
             # Only completed runs are deletion candidates; the listing is
             # newest-first, so the first completed run is the one to keep.
+            # Cleanup itself keeps nothing: the run performing the cleanup
+            # is the keeper, so all completed predecessors go - otherwise
+            # two Cleanup runs would accumulate on every chain.
+            keep_previous=true
+            if [[ "$workflow_name" == "${{ github.workflow }}" ]]; then
+              keep_previous=false
+            fi
             runs="$(gh api "repos/$repo/actions/workflows/$workflow_id/runs?per_page=100" --paginate \
               --jq '.workflow_runs[] | select(.status == "completed") | "\(.id)|\(.created_at)|\(.conclusion // "-")"')"
 
@@ -100,7 +109,7 @@ jobs:
 
             first=true
             while IFS='|' read -r run_id run_created run_conclusion; do
-              if [[ "$first" == true ]]; then
+              if [[ "$first" == true && "$keep_previous" == true ]]; then
                 first=false
                 kept_count=$((kept_count + 1))
                 echo "- **${workflow_name}**: kept run ${run_id} (${run_created}, ${run_conclusion})" >> "$GITHUB_STEP_SUMMARY"

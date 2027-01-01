@@ -41,7 +41,9 @@ with a read-only `contents` token and the same pinned toolchain setup as
   artifacts go with them; in-progress runs are never touched, and GitHub
   Releases and their assets are independent of runs and unaffected). Runs on
   a weekly schedule, via `workflow_dispatch` (with a `dry_run` preview input)
-  and via `workflow_run` when CI, Coverage or Sanitizers complete. It is a
+  and via `workflow_run` when CI, Coverage or Sanitizers complete. Cleanup
+  deletes all completed predecessors of itself (the run performing the
+  cleanup is the keeper), so its history converges to a single run. It is a
   pure GitHub REST API job (`gh` + `GITHUB_TOKEN`; no checkout, no
   third-party actions) whose only permission grant is `actions: write`.
 
