@@ -20,9 +20,10 @@ Pull requests and branch pushes deliberately do not run the workflow; use a tag
 or a manual dispatch to build.
 
 Two verification workflows complement it, both triggered by pushes to
-`master` and by `workflow_dispatch` (so their README badges stay fresh), both
-with a read-only `contents` token and the same pinned toolchain setup as
-`ci.yml`:
+`master` and by `workflow_dispatch` (so their README badges stay fresh), with
+the same pinned toolchain setup as `ci.yml`. Both run with a read-only
+`contents` token, except `coverage.yml`, which additionally gets
+`contents: write` to push its badge commit:
 
 - **`coverage.yml`** — Linux (Ubuntu 26.04, clang), Debug build with
   `ENABLE_TEST_COVERAGE=ON`; runs the suite through the `coverage_target`
@@ -30,9 +31,10 @@ with a read-only `contents` token and the same pinned toolchain setup as
   tools, so the job installs Ubuntu's `llvm` package (its dependency `llvm-21`
   matches the runner's clang 21, keeping the profile format consistent). The
   coverage percentages land in the job summary; the lcov files are uploaded as
-  an artifact and the production-only report to Codecov (tokenless upload for
-  public repositories — the README badge shows it). A gate fails the run when
-  production coverage drops below 80% (the project standard in `AGENTS.md`).
+  an artifact, and a self-generated badge SVG is committed to the orphan
+  `badges` branch (the README serves it via `raw.githubusercontent.com` — no
+  Pages, no third-party service). A gate fails the run when production
+  coverage drops below 80% (the project standard in `AGENTS.md`).
 - **`sanitizers.yml`** — Linux (Ubuntu 26.04, clang), Debug build with
   `ENABLE_SANITIZERS=ON` (ASan/UBSan/LSan for the test binary; Clang only);
   runs the suite through ctest, which injects the strict sanitizer environment

@@ -7,9 +7,10 @@
 # Instruments the test binary with Clang's coverage flags (Debug build),
 # runs the suite through the coverage_target ninja target and exports the
 # lcov data. The coverage percentages go into the job summary; lcov.info
-# and the production-only report are uploaded as an artifact, the
-# production-only report to Codecov (tokenless upload, the README badge
-# shows it), and a gate fails the run below 80% production coverage (the
+# and the production-only report are uploaded as an artifact, a
+# self-generated badge SVG is committed to the orphan 'badges' branch (the
+# README serves it via raw.githubusercontent.com - no Pages, no third-party
+# service), and a gate fails the run below 80% production coverage (the
 # project standard in AGENTS.md).
 #
 # Toolchain and dependency pins mirror ci.yml (CMake 4.5.2, Ubuntu 26.04
@@ -18,8 +19,9 @@
 # package provides both and depends on llvm-21, matching the runner's
 # clang 21, so the profile format is version-consistent.
 #
-# Security: read-only contents token; only master pushes and manual
-# dispatches trigger the workflow, so untrusted fork code never reaches it.
+# Security: contents: write is needed to push the badge commit to the
+# orphan 'badges' branch; only master pushes and manual dispatches trigger
+# the workflow, so untrusted fork code never reaches it.
 
 name: Coverage
 
@@ -29,7 +31,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -138,16 +140,44 @@ jobs:
             echo "- **${label}:** ${percentage}% (\`${report#build/}\`)" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      - name: Upload production coverage to Codecov
-        # Tokenless upload: public repositories do not need a Codecov
-        # token (codecov-action v5+ opt-out feature). fail_ci_if_error
-        # stays at its default (false) - a Codecov outage must not redden
-        # the run; the gate below is the real signal. Only the intended
-        # file is uploaded (disable_search skips the action's file search).
-        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
-        with:
-          files: build/production_lcov.info
-          disable_search: true
+      - name: Update coverage badge
+        env:
+          PERCENTAGE: ${{ steps.coverage.outputs.production_percentage }}
+        run: |
+          # Self-hosted badge: generate a small two-part SVG and commit it
+          # to the orphan 'badges' branch; the README serves it via
+          # raw.githubusercontent.com. Workflow triggers are master-only,
+          # so this push starts nothing (no feedback loop). Runs before the
+          # gate so a below-gate run still shows the real number (red).
+          if awk -v p="$PERCENTAGE" 'BEGIN { exit (p + 0 >= 80.0) ? 0 : 1 }'; then
+            color="#4c1"
+          else
+            color="#e05d44"
+          fi
+          cat > "$RUNNER_TEMP/coverage.svg" <<EOF
+          <svg xmlns="http://www.w3.org/2000/svg" width="115" height="20" role="img" aria-label="coverage: ${PERCENTAGE}%"><title>coverage: ${PERCENTAGE}%</title><linearGradient id="s" x2="0" y2="100%"><stop offset="0" stop-color="#bbb" stop-opacity=".1"/><stop offset="1" stop-opacity=".1"/></linearGradient><clipPath id="r"><rect width="115" height="20" rx="3" fill="#fff"/></clipPath><g clip-path="url(#r)"><rect width="62" height="20" fill="#555"/><rect x="62" width="53" height="20" fill="${color}"/><rect width="115" height="20" fill="url(#s)"/></g><g fill="#fff" text-anchor="middle" font-family="DejaVu Sans,Verdana,Geneva,sans-serif" font-size="11"><text x="31" y="15" fill="#010101" fill-opacity=".3">coverage</text><text x="31" y="14">coverage</text><text x="88" y="15" fill="#010101" fill-opacity=".3">${PERCENTAGE}%</text><text x="88" y="14">${PERCENTAGE}%</text></g></svg>
+          EOF
+
+          badge_dir="$(mktemp -d)"
+          git init -q "$badge_dir"
+          git -C "$badge_dir" remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git -C "$badge_dir" fetch --depth 1 origin badges 2>/dev/null || true
+          if git -C "$badge_dir" show-ref --verify --quiet refs/remotes/origin/badges; then
+            git -C "$badge_dir" checkout -q -b badges FETCH_HEAD
+          else
+            git -C "$badge_dir" checkout -q --orphan badges
+          fi
+          cp "$RUNNER_TEMP/coverage.svg" "$badge_dir/coverage.svg"
+          git -C "$badge_dir" add coverage.svg
+          if git -C "$badge_dir" diff --cached --quiet; then
+            echo "Badge unchanged (${PERCENTAGE}%)."
+            exit 0
+          fi
+          git -C "$badge_dir" -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Update coverage badge to ${PERCENTAGE}% [skip ci]"
+          git -C "$badge_dir" push -q origin badges
+          echo "- **Badge:** updated to ${PERCENTAGE}% (\`badges\` branch)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

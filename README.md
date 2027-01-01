@@ -1,7 +1,7 @@
 # WorkoutEditor
 
 [![CI](https://github.com/petrus82/WorkoutEditor/actions/workflows/ci.yml/badge.svg)](https://github.com/petrus82/WorkoutEditor/actions/workflows/ci.yml)
-[![Coverage](https://codecov.io/gh/petrus82/WorkoutEditor/graph/badge.svg)](https://codecov.io/gh/petrus82/WorkoutEditor)
+[![Coverage](https://raw.githubusercontent.com/petrus82/WorkoutEditor/badges/coverage.svg)](https://github.com/petrus82/WorkoutEditor/actions/workflows/coverage.yml)
 [![Sanitizers](https://github.com/petrus82/WorkoutEditor/actions/workflows/sanitizers.yml/badge.svg)](https://github.com/petrus82/WorkoutEditor/actions/workflows/sanitizers.yml)
 
 WorkoutEditor is a desktop application for creating and editing cycling
