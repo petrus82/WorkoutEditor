@@ -1058,8 +1058,9 @@ void WorkoutView::drawRepeats (QPainter &painter, const Interval *interval,
  *
  * @pre Called during construction, before the widget is shown.
  * @post The four range buttons and the reset button exist with their object
- *       names, blend-in styling, and click slots wired; they are laid out
- *       and state-enabled for the current axis ranges.
+ *       names, blend-in styling, and click slots wired; the sign buttons
+ *       carry a deterministic size; they are laid out and state-enabled for
+ *       the current axis ranges.
  */
 void WorkoutView::createAxisRangeButtons ()
 {
@@ -1088,6 +1089,20 @@ void WorkoutView::createAxisRangeButtons ()
                             &WorkoutView::increaseTimeAxisRange);
   m_resetAxisRangesButton = addAxisRangeButton (
       "resetAxisRangesButton", tr ("Reset"), &WorkoutView::resetAxisRanges);
+  // The sign buttons get a deterministic size instead of the style's size
+  // hint: the centred power row must stay inside the caption's span whatever
+  // the platform's font metrics are. The reset button keeps its natural size
+  // - it sits in the corner, outside any row constraint.
+  const std::array<QToolButton *const, 4> signButtons{
+    m_decreasePowerRangeButton,
+    m_increasePowerRangeButton,
+    m_decreaseTimeRangeButton,
+    m_increaseTimeRangeButton,
+  };
+  for (auto *button : signButtons)
+    {
+      sizeSignAxisRangeButton (*button);
+    }
   layoutAxisRangeButtons ();
   updateAxisRangeButtonStates ();
 }
@@ -1109,6 +1124,35 @@ void WorkoutView::styleAxisRangeButton (QToolButton &button)
 }
 
 /**
+ * @brief Deterministic width of a sign range button from its font metrics.
+ *
+ * @param button The sign button (+/-) whose label is measured.
+ * @return The label advance plus twice the shared padding, capped at
+ *         maxSignButtonWidth so a two-button row fits the power caption's
+ *         centring span whatever the platform's font metrics are.
+ */
+int WorkoutView::signAxisRangeButtonWidth (const QToolButton &button)
+{
+  const auto metrics{ button.fontMetrics () };
+  const int labelWidth{ metrics.horizontalAdvance (button.text ()) };
+  return qMin (labelWidth + (2 * axisButtonPadding), maxSignButtonWidth);
+}
+
+/**
+ * @brief Sizes a sign range button deterministically from its font metrics.
+ *
+ * @param button The sign button (+/-) to size.
+ * @post @p button has a fixed size: signAxisRangeButtonWidth() wide - so the
+ *       two-button row stays inside the power caption's centring span on
+ *       every platform - and its natural size-hint height tall.
+ */
+void WorkoutView::sizeSignAxisRangeButton (QToolButton &button)
+{
+  button.setFixedSize (signAxisRangeButtonWidth (button),
+                       button.sizeHint ().height ());
+}
+
+/**
  * @brief Positions the range buttons beside their axis captions.
  *
  * @pre The buttons must already exist; runs on construction and on every
@@ -1116,27 +1160,27 @@ void WorkoutView::styleAxisRangeButton (QToolButton &button)
  * @post The power buttons are centred above the power caption with one
  *       spacing of gap, the time buttons sit right of the time caption flush
  *       with the plot's right edge inside the bottom edge band, and the reset
- *       button is inset in the bottom-left corner by the shared spacing. Both
- *       button rows are clamped inside the widget when it is too narrow for
- *       them - wide font metrics push the centred power row past the left
- *       edge on some platforms.
+ *       button is inset in the bottom-left corner by the shared spacing. The
+ *       sign buttons' deterministic sizing keeps the centred power row within
+ *       the caption's span; both rows are still clamped inside the widget for
+ *       windows too narrow to hold them.
  */
 void WorkoutView::layoutAxisRangeButtons ()
 {
   // Power buttons: centred above the power caption with one spacing of
-  // gap to it, clamped to the widget's left edge (wide font metrics widen
-  // the row and would push the centred placement negative otherwise).
+  // gap to it, clamped to the widget's left edge as a safety net for
+  // windows too narrow to hold the row.
   const auto powerCaption{ powerAxisCaptionRect () };
   const std::array<QToolButton *const, 2> powerRow{
     m_decreasePowerRangeButton,
     m_increasePowerRangeButton,
   };
-  layoutButtonRow (powerRow,
-                   qMax (0, qRound (powerCaption.center ().x ()
-                                    - (buttonRowWidth (powerRow)
-                                       / rowCenterDivisor))),
-                   qMax (0, m_margin - axisRangeSpacing
-                                - powerRow.front ()->sizeHint ().height ()));
+  layoutButtonRow (
+      powerRow,
+      qMax (0, qRound (powerCaption.center ().x ()
+                       - (buttonRowWidth (powerRow) / rowCenterDivisor))),
+      qMax (0, m_margin - axisRangeSpacing
+                   - powerRow.front ()->sizeHint ().height ()));
 
   // Time buttons: flush with the plot's right edge inside the bottom edge
   // band, to the right of the time caption; keep the row inside the widget
@@ -1162,11 +1206,12 @@ void WorkoutView::layoutAxisRangeButtons ()
 /**
  * @brief Lays a row of buttons out horizontally from a start position.
  *
- * @param buttons The buttons to place, left to right.
+ * @param buttons The sign buttons to place, left to right.
  * @param startX Widget x coordinate of the first button's left edge.
  * @param startY Widget y coordinate of the row's top edge.
- * @post Each button is placed at its size-hint dimensions at the running x
- *       position, spaced by the shared axis-range spacing.
+ * @post Each button is placed at its deterministic width and its natural
+ *       height at the running x position, spaced by the shared axis-range
+ *       spacing.
  */
 void WorkoutView::layoutButtonRow (std::span<QToolButton *const> buttons,
                                    int startX, int startY)
@@ -1174,25 +1219,26 @@ void WorkoutView::layoutButtonRow (std::span<QToolButton *const> buttons,
   int buttonX{ startX };
   for (auto *button : buttons)
     {
-      button->setGeometry (buttonX, startY, button->sizeHint ().width (),
+      const int buttonWidth{ signAxisRangeButtonWidth (*button) };
+      button->setGeometry (buttonX, startY, buttonWidth,
                            button->sizeHint ().height ());
-      buttonX += button->sizeHint ().width () + axisRangeSpacing;
+      buttonX += buttonWidth + axisRangeSpacing;
     }
 }
 
 /**
  * @brief Total width of a horizontal button row including the spacing.
  *
- * @param buttons The buttons of the row.
- * @return The sum of the button size-hint widths plus axisRangeSpacing
- *         between consecutive buttons.
+ * @param buttons The sign buttons of the row.
+ * @return The sum of the buttons' deterministic widths plus
+ *         axisRangeSpacing between consecutive buttons.
  */
 int WorkoutView::buttonRowWidth (std::span<QToolButton *const> buttons)
 {
   int total{ 0 };
   for (const auto *button : buttons)
     {
-      total += button->sizeHint ().width ();
+      total += signAxisRangeButtonWidth (*button);
     }
   return total + (axisRangeSpacing * (static_cast<int> (buttons.size ()) - 1));
 }

@@ -173,6 +173,19 @@ private:
   // colour with black text instead of the theme's chrome colours.
   static void styleAxisRangeButton (QToolButton &button);
 
+  // Deterministic width of a sign range button (+/-) from its font metrics:
+  // the label advance plus twice the shared padding, capped so a two-button
+  // row fits the power caption's centring span whatever the platform's font
+  // metrics are. The row layout and the buttons' fixed size share it, so
+  // sizeHint() (which ignores the fixed size) never disagrees with the
+  // placed geometry.
+  static int signAxisRangeButtonWidth (const QToolButton &button);
+
+  // Sizes a sign range button (+/-) deterministically from its font metrics,
+  // capped so the two-button row stays inside the power caption's centring
+  // span whatever the platform's font metrics are.
+  static void sizeSignAxisRangeButton (QToolButton &button);
+
   // Places the range controls beside their axis captions: the power buttons
   // centred above the power caption, the time buttons right of the time
   // caption flush with the plot's right edge inside the bottom edge band,
@@ -181,13 +194,14 @@ private:
   // placements anchor to the plot geometry.
   void layoutAxisRangeButtons ();
 
-  // Lays a row of buttons out horizontally from (startX, startY), spacing
-  // them by the shared axis-range spacing.
+  // Lays a row of sign range buttons out horizontally from (startX, startY),
+  // spacing them by the shared axis-range spacing and sizing each button at
+  // its deterministic width.
   static void layoutButtonRow (std::span<QToolButton *const> buttons,
                                int startX, int startY);
 
-  // Total width of a horizontal button row including the inter-button
-  // spacing.
+  // Total width of a horizontal sign-button row including the inter-button
+  // spacing, using the buttons' deterministic widths.
   static int buttonRowWidth (std::span<QToolButton *const> buttons);
 
   // Range buttons disable at the limits: growing cannot widen the range at
@@ -254,6 +268,20 @@ private:
   static constexpr int axisRangeSpacing{ 6 };
   // Divides a button row width in half when centring the row on a caption.
   static constexpr double rowCenterDivisor{ 2.0 };
+  // Padding added around a sign button's label when sizing it
+  // deterministically from its font metrics.
+  static constexpr int axisButtonPadding{ 8 };
+  // The power caption's centre offset from the widget edge, as
+  // powerAxisCaptionRect computes it (m_margin stays plotMargin).
+  static constexpr int powerCaptionCenterX{
+    wattsLabelLeft + ((plotMargin - labelMarginGap) / 2),
+  };
+  // Widest a sign range button may grow: two sign buttons plus one spacing
+  // must fit twice the caption centre's offset - the centred row's span - so
+  // the row stays inside the widget whatever the platform's font metrics are.
+  static constexpr int maxSignButtonWidth{
+    ((2 * powerCaptionCenterX) - axisRangeSpacing) / 2,
+  };
 
   const Workout *m_workout;
   // Non-owning wrapper: the reference is non-null by construction and never
