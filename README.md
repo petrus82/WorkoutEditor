@@ -130,7 +130,7 @@ Clang builds only (and not in sanitizer builds): the `Tests` binary is instrumen
 ninja -C build coverage_target
 ```
 
-This runs the test binary, merges the profiles and exports `build/lcov.info` (plus a production-only report) via `llvm-cov`. `ctest` does not depend on this target — run it explicitly to refresh the coverage data. For the VS Code Coverage Gutters extension: base dir `build`, report file `lcov.info`.
+This runs the test binary, merges the profiles and exports `build/lcov.info` (plus a production-only report) via `llvm-cov`. On llvm-cov < 23 — which lacks `--include-filename-regex`, added in LLVM 23 — the production-only artifacts are filtered from the full export via `cmake/lcov-production.awk` instead; both paths produce the same data. `ctest` does not depend on this target — run it explicitly to refresh the coverage data. For the VS Code Coverage Gutters extension: base dir `build`, report file `lcov.info`.
 
 The Coverage workflow (badge above) runs the same target on every push to
 `master` and reports the coverage percentages in the job summary.
