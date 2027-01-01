@@ -212,31 +212,6 @@ target_link_libraries(Tests PUBLIC
   workoutlib::workoutlib
 )
 
-# Optional diagnostic in the test registry: std::stacktrace frames appended
-# to exception messages. Some libstdc++ builds ship the <stacktrace> header
-# without the library's stacktrace symbols (the link fails), so the
-# diagnostic is enabled only where the toolchain actually links it; the
-# registry then reports plain exception messages instead.
-include(CheckCXXSourceCompiles)
-set(SAVED_CMAKE_REQUIRED_FLAGS "${CMAKE_REQUIRED_FLAGS}")
-set(CMAKE_REQUIRED_FLAGS "-std=c++23")
-check_cxx_source_compiles("
-#include <stacktrace>
-int main ()
-{
-  const std::stacktrace trace{ std::stacktrace::current () };
-  return static_cast<int> (trace.size ());
-}
-" WORKOUTEDITOR_STACKTRACE_LINKS)
-set(CMAKE_REQUIRED_FLAGS "${SAVED_CMAKE_REQUIRED_FLAGS}")
-
-if(WORKOUTEDITOR_STACKTRACE_LINKS)
-  message("Enabling std::stacktrace diagnostics in the test registry")
-  target_compile_definitions(Tests PRIVATE WORKOUTEDITOR_HAS_STACKTRACE=1)
-else()
-  message("std::stacktrace diagnostics disabled: toolchain cannot link them")
-endif()
-
 include(CTest)
 enable_testing()
 
