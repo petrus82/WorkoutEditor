@@ -9,7 +9,7 @@
 #   (a) the pwsh/native runner environment changes locale acceptance;
 #   (b) Qt/QApplication initialization changes it.
 # This probe runs both binaries in both environments plus an empty-env run:
-#   1. localeprobe (no Qt): bash default, env -i, pwsh.
+#   1. localeprobe (no Qt): bash default, LANG unset, pwsh.
 #   2. qtlocaleprobe (QApplication offscreen, then setlocale matrix + the
 #      locale state before/after QApplication): bash, pwsh (CI-test-like env).
 # The result decides the WorkoutLib setLocale() fix. Delete this file once the
@@ -168,14 +168,15 @@ jobs:
             -lkernel32 -luser32 -lgdi32 || exit 1
           echo "built: $loc/localeprobe.exe, $loc/qtlocaleprobe.exe"
 
-      - name: No-Qt probe under bash (default env) and env -i
+      - name: No-Qt probe under bash (default env and LANG unset)
         run: |
           loc="$RUNNER_TEMP/loc"
           echo "--- bash default environment ---"
           "$loc/localeprobe.exe"
           echo ""
-          echo "--- bash with empty environment (env -i) ---"
-          env -i "$loc/localeprobe.exe"
+          echo "--- bash with LANG unset (env -i would drop PATH and the exe"
+          echo "    cannot load libstdc++-6.dll, so only LANG is removed) ---"
+          env -u LANG "$loc/localeprobe.exe"
 
       - name: No-Qt probe under pwsh (native runner environment)
         shell: pwsh
