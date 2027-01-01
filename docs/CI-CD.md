@@ -1,10 +1,10 @@
 # CI/CD
 
 This document describes the GitHub Actions pipeline in `.github/workflows/ci.yml`
-and the two auxiliary workflows (`.github/workflows/coverage.yml`,
-`.github/workflows/sanitizers.yml`), the packaging configuration in
-`cmake/packaging.cmake` and the CI-only Garmin FIT SDK build helper in
-`.github/ci/garminfit/`.
+and the auxiliary workflows (`.github/workflows/coverage.yml`,
+`.github/workflows/sanitizers.yml`, `.github/workflows/cleanup.yml`), the
+packaging configuration in `cmake/packaging.cmake` and the CI-only Garmin FIT
+SDK build helper in `.github/ci/garminfit/`.
 
 ## Workflow architecture
 
@@ -19,9 +19,10 @@ duplicated job logic between flows:
 Pull requests and branch pushes deliberately do not run the workflow; use a tag
 or a manual dispatch to build.
 
-Two auxiliary workflows complement it, both triggered by pushes to `master` and
-by `workflow_dispatch` (so their README badges stay fresh), both with a
-read-only `contents` token and the same pinned toolchain setup as `ci.yml`:
+Two verification workflows complement it, both triggered by pushes to
+`master` and by `workflow_dispatch` (so their README badges stay fresh), both
+with a read-only `contents` token and the same pinned toolchain setup as
+`ci.yml`:
 
 - **`coverage.yml`** — Linux (Ubuntu 26.04, clang), Debug build with
   `ENABLE_TEST_COVERAGE=ON`; runs the suite through the `coverage_target`
@@ -35,6 +36,14 @@ read-only `contents` token and the same pinned toolchain setup as `ci.yml`:
   runs the suite through ctest, which injects the strict sanitizer environment
   (`SANITIZER_ENVIRONMENT` in `CMakeLists.txt`), so any detected issue fails
   the job.
+- **`cleanup.yml`** — prunes the run history: keeps only the most recent
+  completed run of every workflow and deletes all older runs (their logs and
+  artifacts go with them; in-progress runs are never touched, and GitHub
+  Releases and their assets are independent of runs and unaffected). Runs on
+  a weekly schedule, via `workflow_dispatch` (with a `dry_run` preview input)
+  and via `workflow_run` when CI, Coverage or Sanitizers complete. It is a
+  pure GitHub REST API job (`gh` + `GITHUB_TOKEN`; no checkout, no
+  third-party actions) whose only permission grant is `actions: write`.
 
 Jobs:
 

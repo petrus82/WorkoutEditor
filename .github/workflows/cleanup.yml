@@ -1,0 +1,131 @@
+# Cleanup workflow for WorkoutEditor.
+#
+# Triggers:
+#   schedule           - weekly, keeps the run history tidy automatically
+#   workflow_dispatch  - manual cleanup (GitHub requires write access to
+#                        dispatch, and schedules run the default branch, so
+#                        untrusted code never reaches this workflow)
+#   workflow_run       - fires when CI, Coverage or Sanitizers complete, so
+#                        every new run of those workflows prunes the older
+#                        history right away. Cleanup deliberately does not
+#                        listen to itself (that would recurse); it also only
+#                        reacts to trusted workflows - CI runs on tags and
+#                        dispatches, Coverage/Sanitizers on master pushes by
+#                        writers.
+#
+# Retention policy: keeps only the most recent completed run of every
+# workflow and deletes all older runs - their logs and artifacts go with
+# them. In-progress and queued runs are never touched. GitHub Releases and
+# their assets are independent of workflow runs and unaffected.
+#
+# Implementation: pure GitHub REST API via the runner's preinstalled gh CLI
+# with the workflow's GITHUB_TOKEN - no checkout, no third-party actions, no
+# repository code is executed. Deleting workflow runs needs the
+# actions: write permission; that is this job's only grant.
+#
+# Security: the job deletes run metadata only, never repository content,
+# and every trigger is writer-only - dispatch requires write access,
+# schedules run the default branch, and workflow_run only reacts to the
+# completion of this repository's own trusted workflows.
+
+name: Cleanup
+
+on:
+  schedule:
+    - cron: "0 4 * * 1" # Mondays 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List what would be deleted without deleting anything"
+        required: false
+        type: boolean
+        default: false
+  workflow_run:
+    workflows: ["CI", "Coverage", "Sanitizers"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: ${{ github.workflow }}
+  # A single master push completes both Coverage and Sanitizers, which
+  # queue two cleanup runs; the second supersedes the first (deletions are
+  # independent, a cancelled pass leaves nothing half-done that matters).
+  cancel-in-progress: true
+
+jobs:
+  cleanup:
+    name: Delete old workflow runs
+    runs-on: ubuntu-latest # pure API job; no toolchain involved
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Delete all but the latest run per workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          repo="${{ github.repository }}"
+          # Dispatch input; empty on scheduled runs -> real deletion.
+          dry_run="${{ github.event.inputs.dry_run }}"
+          deleted_count=0
+          kept_count=0
+          failed_count=0
+
+          echo "### Cleanup $( [[ "$dry_run" == "true" ]] && echo "(dry run)" )" >> "$GITHUB_STEP_SUMMARY"
+          echo "Policy: keep the latest completed run per workflow." >> "$GITHUB_STEP_SUMMARY"
+
+          workflows="$(gh api "repos/$repo/actions/workflows" --paginate \
+            --jq '.workflows[] | "\(.id)|\(.name)"')"
+          if [[ -z "$workflows" ]]; then
+            echo "::error::No workflows listed for $repo"
+            exit 1
+          fi
+
+          while IFS='|' read -r workflow_id workflow_name; do
+            # Only completed runs are deletion candidates; the listing is
+            # newest-first, so the first completed run is the one to keep.
+            runs="$(gh api "repos/$repo/actions/workflows/$workflow_id/runs?per_page=100" --paginate \
+              --jq '.workflow_runs[] | select(.status == "completed") | "\(.id)|\(.created_at)|\(.conclusion // "-")"')"
+
+            if [[ -z "$runs" ]]; then
+              echo "- **${workflow_name}**: no completed runs, nothing to do" >> "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
+
+            first=true
+            while IFS='|' read -r run_id run_created run_conclusion; do
+              if [[ "$first" == true ]]; then
+                first=false
+                kept_count=$((kept_count + 1))
+                echo "- **${workflow_name}**: kept run ${run_id} (${run_created}, ${run_conclusion})" >> "$GITHUB_STEP_SUMMARY"
+                continue
+              fi
+              if [[ "$dry_run" == "true" ]]; then
+                echo "- **${workflow_name}**: would delete run ${run_id} (${run_created}, ${run_conclusion})" >> "$GITHUB_STEP_SUMMARY"
+                deleted_count=$((deleted_count + 1))
+                continue
+              fi
+              # A failure (e.g. a 404 from an overlapping cleanup) prints
+              # its error text to the log and is counted, never silent.
+              if gh api -X DELETE "repos/$repo/actions/runs/$run_id" > /dev/null; then
+                deleted_count=$((deleted_count + 1))
+              else
+                failed_count=$((failed_count + 1))
+              fi
+            done <<< "$runs"
+          done <<< "$workflows"
+
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Deleted: ${deleted_count}" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Kept: ${kept_count}" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$failed_count" -gt 0 ]]; then
+            echo "- Failed to delete: ${failed_count} (see log)" >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::${failed_count} run deletions failed (see log)"
+          fi
+          echo "Deleted ${deleted_count}, kept ${kept_count}, failed ${failed_count} (dry_run=${dry_run:-false})."
