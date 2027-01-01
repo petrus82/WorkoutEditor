@@ -161,23 +161,24 @@ void MainWindowUI::onWorkoutNotesChanged ()
  * @brief Refreshes the statistics labels from the workout.
  *
  * @post The duration label always shows the total duration as HH:MM:SS;
- *       TSS and intensity factor stay placeholders ("—") while the library
- *       cannot compute them (heart-rate workout, empty workout).
+ *       Bike Stress Score and Bike Intensity stay placeholders ("—") while the
+ * library cannot compute them (heart-rate workout, empty workout).
  */
 void MainWindowUI::updateWorkoutStatistics ()
 {
   m_statDurationLabel->setText (
       formatDuration (m_workout->getTotalDuration ()));
 
-  const auto tss{ m_workout->getTSS () };
-  m_statTssLabel->setText (tss ? QString::number (tss.value ())
-                               : QStringLiteral ("—"));
-
-  const auto intensityFactor{ m_workout->getIntensityFactor () };
-  m_statIntensityFactorLabel->setText (
-      intensityFactor ? QString::number (intensityFactor.value (), 'f',
-                                         intensityFactorDecimals)
+  const auto bikeStressScore{ m_workout->getBikeStressScore () };
+  m_statBikeStressScoreLabel->setText (
+      bikeStressScore ? QString::number (bikeStressScore.value ())
                       : QStringLiteral ("—"));
+
+  const auto bikeIntensity{ m_workout->getBikeIntensity () };
+  m_statBikeIntensityLabel->setText (
+      bikeIntensity ? QString::number (bikeIntensity.value (), 'f',
+                                       bikeIntensityDecimals)
+                    : QStringLiteral ("—"));
 }
 
 /**

@@ -434,8 +434,8 @@ QFrame *MainWindowUI::initialView ()
  * @brief Builds the workout properties panel.
  *
  * @return The frame holding the workout name/notes editors and the
- *         statistics labels (total duration, TSS, intensity factor), wired
- *         to their handlers; sections are kept at the top.
+ *         statistics labels (total duration, Bike Stress Score, Bike
+ * Intensity), wired to their handlers; sections are kept at the top.
  */
 QFrame *MainWindowUI::workoutPanel ()
 {
@@ -505,14 +505,14 @@ QFrame *MainWindowUI::workoutPanel ()
 
   auto *duration = getQtObjectPtr<QLabel> (tr ("00:00:00"), statistics);
   m_statDurationLabel = duration;
-  auto *tss = getQtObjectPtr<QLabel> (tr ("—"), statistics);
-  m_statTssLabel = tss;
-  auto *intensityFactor = getQtObjectPtr<QLabel> (tr ("—"), statistics);
-  m_statIntensityFactorLabel = intensityFactor;
+  auto *bikeStressScore = getQtObjectPtr<QLabel> (tr ("—"), statistics);
+  m_statBikeStressScoreLabel = bikeStressScore;
+  auto *bikeIntensity = getQtObjectPtr<QLabel> (tr ("—"), statistics);
+  m_statBikeIntensityLabel = bikeIntensity;
 
   statisticsLayout->addRow (tr ("Total duration"), duration);
-  statisticsLayout->addRow (tr ("TSS"), tss);
-  statisticsLayout->addRow (tr ("Intensity factor"), intensityFactor);
+  statisticsLayout->addRow (tr ("Bike Stress Score"), bikeStressScore);
+  statisticsLayout->addRow (tr ("Bike Intensity"), bikeIntensity);
 
   workoutLayout->addWidget (statistics);
 

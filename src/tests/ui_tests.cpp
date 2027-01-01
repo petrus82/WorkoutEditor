@@ -745,9 +745,10 @@ void registerUiTests ()
         });
 
   // The statistics labels are fed from the workout: total duration from
-  // Workout::getTotalDuration, TSS and intensity factor from the library
-  // getters. One hour at exactly FTP is hand-computable: NP = FTP,
-  // IF = 1.00, TSS = IF² · 3600 / 3600 · 100 = 100.
+  // Workout::getTotalDuration, Bike Stress Score and Bike Intensity from the
+  // library getters. One hour at exactly FTP is hand-computable: NP = FTP,
+  // Bike Intensity = 1.00, Bike Stress Score = Bike Intensity² · 3600 / 3600 ·
+  // 100 = 100.
   registry.add (
       "mainwindow.workoutStatistics",
       [] (testing::FailureCollector &checks)
@@ -763,21 +764,21 @@ void registerUiTests ()
           auto *durationLabel = checkedWidget (
               checks, MainWindowUITests::statDurationLabel (window),
               "duration label exists");
-          auto *tssLabel = checkedWidget (
-              checks, MainWindowUITests::statTssLabel (window),
-              "TSS label exists");
-          auto *intensityFactorLabel = checkedWidget (
-              checks, MainWindowUITests::statIntensityFactorLabel (window),
-              "intensity factor label exists");
+          auto *bikeStressScoreLabel = checkedWidget (
+              checks, MainWindowUITests::statBikeStressScoreLabel (window),
+              "Bike Stress Score label exists");
+          auto *bikeIntensityLabel = checkedWidget (
+              checks, MainWindowUITests::statBikeIntensityLabel (window),
+              "Bike Intensity label exists");
 
           // Empty workout: zero duration, no statistics.
           selectRow (*tree, model->index (0, 0));
           checks.checkEq (durationLabel->text (), QStringLiteral ("00:00:00"),
                           "empty workout duration");
-          checks.checkEq (tssLabel->text (), QStringLiteral ("—"),
-                          "empty workout has no TSS");
-          checks.checkEq (intensityFactorLabel->text (), QStringLiteral ("—"),
-                          "empty workout has no intensity factor");
+          checks.checkEq (bikeStressScoreLabel->text (), QStringLiteral ("—"),
+                          "empty workout has no Bike Stress Score");
+          checks.checkEq (bikeIntensityLabel->text (), QStringLiteral ("—"),
+                          "empty workout has no Bike Intensity");
 
           // One hour at exactly FTP.
           checks.requireTrue (
@@ -787,14 +788,15 @@ void registerUiTests ()
           selectRow (*tree, model->index (0, 0));
           checks.checkEq (durationLabel->text (), QStringLiteral ("01:00:00"),
                           "one hour duration");
-          checks.checkEq (tssLabel->text (), QStringLiteral ("100"),
-                          "TSS is 100");
-          checks.checkEq (intensityFactorLabel->text (),
-                          QStringLiteral ("1.00"), "intensity factor is 1.00");
+          checks.checkEq (bikeStressScoreLabel->text (),
+                          QStringLiteral ("100"), "Bike Stress Score is 100");
+          checks.checkEq (bikeIntensityLabel->text (), QStringLiteral ("1.00"),
+                          "Bike Intensity is 1.00");
 
           // Statistics refresh after an edit: the added 60 s interval at
           // the default 100 %FTP (200 W at FTP 200) brings the total to
-          // 3660 s; the TSS becomes IF² · 3660 / 3600 · 100 = 102.
+          // 3660 s; the Bike Stress Score becomes Bike Intensity² · 3660 /
+          // 3600 · 100 = 102.
           auto *addIntervalAction
               = window.findChild<QAction *> ("addIntervalAction");
           checks.requireTrue (addIntervalAction != nullptr,
@@ -802,8 +804,9 @@ void registerUiTests ()
           addIntervalAction->trigger ();
           checks.checkEq (durationLabel->text (), QStringLiteral ("01:01:00"),
                           "duration refreshed after edit");
-          checks.checkEq (tssLabel->text (), QStringLiteral ("102"),
-                          "TSS refreshed after edit");
+          checks.checkEq (bikeStressScoreLabel->text (),
+                          QStringLiteral ("102"),
+                          "Bike Stress Score refreshed after edit");
 
           // Heart-rate workout: the duration stays available, the power
           // statistics do not.
@@ -814,10 +817,10 @@ void registerUiTests ()
           selectRow (*tree, model->index (0, 0));
           checks.checkEq (durationLabel->text (), QStringLiteral ("00:01:00"),
                           "heart-rate duration still shown");
-          checks.checkEq (tssLabel->text (), QStringLiteral ("—"),
-                          "heart-rate workout has no TSS");
-          checks.checkEq (intensityFactorLabel->text (), QStringLiteral ("—"),
-                          "heart-rate workout has no intensity factor");
+          checks.checkEq (bikeStressScoreLabel->text (), QStringLiteral ("—"),
+                          "heart-rate workout has no Bike Stress Score");
+          checks.checkEq (bikeIntensityLabel->text (), QStringLiteral ("—"),
+                          "heart-rate workout has no Bike Intensity");
         });
 
   // The name and notes fields mirror the workout: selecting the workout

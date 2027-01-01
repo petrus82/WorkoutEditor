@@ -64,7 +64,8 @@ export Workouts::Workout makeHeartRateWorkout ();
 export struct StatisticsValues
 {
   // One hour at exactly FTP keeps the statistics hand-computable:
-  // NP = FTP, IF = 1.00 and TSS = 100 (IF² · 3600 / 3600 · 100).
+  // NP = FTP, Bike Intensity = 1.00 and Bike Stress Score = 100 (Bike
+  // Intensity² · 3600 / 3600 · 100).
   static constexpr std::chrono::seconds intervalDuration{ 3600 };
 };
 
@@ -315,8 +316,8 @@ public:
   QLineEdit *workoutNameEdit () noexcept;
   QPlainTextEdit *workoutNotesEdit () noexcept;
   QLabel *statDurationLabel () noexcept;
-  QLabel *statTssLabel () noexcept;
-  QLabel *statIntensityFactorLabel () noexcept;
+  QLabel *statBikeStressScoreLabel () noexcept;
+  QLabel *statBikeIntensityLabel () noexcept;
 
   QAction *newAction () noexcept;
   QAction *addIntervalAction () noexcept;

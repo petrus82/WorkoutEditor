@@ -13,7 +13,7 @@ The codebase is written in C++23 with C++20 modules (`import std` included), bui
 - Workout-wide **power or heart-rate basis** with a capacity value: FTP in watts, or maximum heart rate in bpm.
 - Intensity units: absolute watts, %FTP and power zones (P1–P7) in power mode; bpm, %max HR and heart-rate zones (H1–H5) in heart-rate mode. Duration is entered in seconds or minutes (display-only conversion; the model stores seconds).
 - **Top-level intervals** with independent low and high intensity targets, **nested sub-intervals** at any depth, and **repeats** with begin/end anchors and a repeat count.
-- Workout statistics: duration, TSS and intensity factor (the latter two stay placeholders while the library cannot compute them).
+- Workout statistics: duration, Bike Stress Score and Bike Intensity (the latter two stay placeholders while the library cannot compute them).
 - Every data mutation marks the workout dirty; the save actions are enabled exactly when unsaved changes exist on top of workout input.
 
 ### File handling

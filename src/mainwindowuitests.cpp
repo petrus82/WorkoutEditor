@@ -116,23 +116,25 @@ QLabel *MainWindowUITests::statDurationLabel (MainWindowUI &window)
 { return window.m_statDurationLabel; }
 
 /**
- * @brief Test-only observability accessor: the TSS statistics label.
+ * @brief Test-only observability accessor: the Bike Stress Score statistics
+ * label.
  *
  * @param window The window to observe.
- * @return The TSS statistics label; assigned during construction.
+ * @return The Bike Stress Score statistics label; assigned during
+ * construction.
  */
-QLabel *MainWindowUITests::statTssLabel (MainWindowUI &window)
-{ return window.m_statTssLabel; }
+QLabel *MainWindowUITests::statBikeStressScoreLabel (MainWindowUI &window)
+{ return window.m_statBikeStressScoreLabel; }
 
 /**
- * @brief Test-only observability accessor: the intensity factor label.
+ * @brief Test-only observability accessor: the Bike Intensity label.
  *
  * @param window The window to observe.
- * @return The intensity factor statistics label; assigned during
+ * @return The Bike Intensity statistics label; assigned during
  *         construction.
  */
-QLabel *MainWindowUITests::statIntensityFactorLabel (MainWindowUI &window)
-{ return window.m_statIntensityFactorLabel; }
+QLabel *MainWindowUITests::statBikeIntensityLabel (MainWindowUI &window)
+{ return window.m_statBikeIntensityLabel; }
 
 /**
  * @brief Test-only accessor: the panel stack index of the workout panel.

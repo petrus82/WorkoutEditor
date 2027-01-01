@@ -285,7 +285,7 @@ private:
   void onWorkoutNotesChanged ();
 
   // Refreshes the statistics labels from the workout. The duration always
-  // resolves; TSS and intensity factor stay placeholders while the
+  // resolves; Bike Stress Score and Bike Intensity stay placeholders while the
   // library cannot compute them (heart-rate workout, empty workout).
   void updateWorkoutStatistics ();
 
@@ -509,8 +509,8 @@ private:
   QLineEdit *m_workoutNameEdit{ nullptr };
   QPlainTextEdit *m_workoutNotesEdit{ nullptr };
   QLabel *m_statDurationLabel{ nullptr };
-  QLabel *m_statTssLabel{ nullptr };
-  QLabel *m_statIntensityFactorLabel{ nullptr };
+  QLabel *m_statBikeStressScoreLabel{ nullptr };
+  QLabel *m_statBikeIntensityLabel{ nullptr };
   QComboBox *m_workoutTypeBox{ nullptr };
   QLabel *m_capacityLabel{ nullptr };
   QSpinBox *m_ftpSpinBox{ nullptr };
@@ -608,7 +608,7 @@ private:
   static constexpr int secondsPerHour{ 3600 };
   static constexpr double minDurationMinutes{ 0.01 };
   static constexpr int durationMinuteDecimals{ 2 };
-  static constexpr int intensityFactorDecimals{ 2 };
+  static constexpr int bikeIntensityDecimals{ 2 };
 };
 
 /**
@@ -646,9 +646,9 @@ public:
 
   static QLabel *statDurationLabel (MainWindowUI &window);
 
-  static QLabel *statTssLabel (MainWindowUI &window);
+  static QLabel *statBikeStressScoreLabel (MainWindowUI &window);
 
-  static QLabel *statIntensityFactorLabel (MainWindowUI &window);
+  static QLabel *statBikeIntensityLabel (MainWindowUI &window);
 
   static int workoutPanelIndex ();
 

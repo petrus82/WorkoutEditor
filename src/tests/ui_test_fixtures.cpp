@@ -81,7 +81,8 @@ Workouts::Workout makeHeartRateWorkout ()
  *
  * @return A workout named "Stats workout" with a single interval at exactly
  *         FTP for StatisticsValues::intervalDuration (one hour), so the
- *         statistics are hand-computable (NP = FTP, IF = 1.00, TSS = 100).
+ *         statistics are hand-computable (NP = FTP, Bike Intensity = 1.00,
+ * Bike Stress Score = 100).
  * @post The global FTP equals PowerValues::ftp.
  */
 Workouts::Workout makeStatisticsWorkout ()
@@ -471,20 +472,20 @@ QLabel *MainWindowFixture::statDurationLabel () noexcept
 { return MainWindowUITests::statDurationLabel (m_window); }
 
 /**
- * @brief Test-only accessor for the statistics TSS label.
+ * @brief Test-only accessor for the statistics Bike Stress Score label.
  *
- * @return The TSS statistic label, or null if absent.
+ * @return The Bike Stress Score statistic label, or null if absent.
  */
-QLabel *MainWindowFixture::statTssLabel () noexcept
-{ return MainWindowUITests::statTssLabel (m_window); }
+QLabel *MainWindowFixture::statBikeStressScoreLabel () noexcept
+{ return MainWindowUITests::statBikeStressScoreLabel (m_window); }
 
 /**
- * @brief Test-only accessor for the statistics intensity-factor label.
+ * @brief Test-only accessor for the statistics Bike Intensity label.
  *
- * @return The intensity-factor statistic label, or null if absent.
+ * @return The Bike Intensity statistic label, or null if absent.
  */
-QLabel *MainWindowFixture::statIntensityFactorLabel () noexcept
-{ return MainWindowUITests::statIntensityFactorLabel (m_window); }
+QLabel *MainWindowFixture::statBikeIntensityLabel () noexcept
+{ return MainWindowUITests::statBikeIntensityLabel (m_window); }
 
 /**
  * @brief Test-only accessor for the New action.
