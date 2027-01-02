@@ -226,6 +226,8 @@ void MainWindowUI::createToolbarControls ()
   QObject::connect (m_intensityUnitBox, &QComboBox::currentIndexChanged, this,
                     &MainWindowUI::onIntensityUnitChanged);
 
+  m_durationUnitLabel
+      = getQtObjectPtr<QLabel> (QObject::tr ("Duration Unit: "));
   m_durationUnitBox = getQtObjectPtr<QComboBox> ();
   m_durationUnitBox->addItem (QObject::tr ("Seconds"), 0);
   m_durationUnitBox->addItem (QObject::tr ("Minutes"), 1);
@@ -235,12 +237,15 @@ void MainWindowUI::createToolbarControls ()
   m_durationUnitBox->setCurrentIndex (minutesDurationUnitIndex);
   QObject::connect (m_durationUnitBox, &QComboBox::currentIndexChanged, this,
                     &MainWindowUI::onDurationUnitChanged);
+  m_durationUnitLabel->setBuddy (m_durationUnitBox);
 
   m_toolBar->addWidget (m_workoutTypeBox);
   m_toolBar->addSeparator ();
   m_toolBar->addWidget (m_capacityLabel);
   m_toolBar->addWidget (m_ftpSpinBox);
   m_toolBar->addWidget (m_intensityUnitBox);
+  m_toolBar->addSeparator ();
+  m_toolBar->addWidget (m_durationUnitLabel);
   m_toolBar->addWidget (m_durationUnitBox);
 }
 

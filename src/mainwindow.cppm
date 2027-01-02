@@ -641,6 +641,7 @@ private:
   QLabel *m_capacityLabel{ nullptr };
   QSpinBox *m_ftpSpinBox{ nullptr };
   QComboBox *m_intensityUnitBox{ nullptr };
+  QLabel *m_durationUnitLabel{ nullptr };
   QComboBox *m_durationUnitBox{ nullptr };
   QSpinBox *m_intensityValueLow{ nullptr };
   QSpinBox *m_intensityValueHigh{ nullptr };
