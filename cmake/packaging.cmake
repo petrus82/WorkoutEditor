@@ -177,8 +177,25 @@ if(WIN32)
   set(CPACK_WIX_UPGRADE_GUID "dbce2157-c2d9-4920-886d-f6d6ecbb80a4")
   set(CPACK_WIX_PRODUCT_GUID "0750b112-c721-43c0-a09d-8916cdc1bd16")
 
-  # The repository LICENSE file is used as the installer license text
-  # (CPack converts the plain-text file to RTF automatically).
+  # Installer license text (the GPL-3 LICENSE of this repository). The WIX
+  # generator takes it from CPACK_RESOURCE_FILE_LICENSE, but only converts
+  # files ending in .txt to RTF (a .rtf is copied verbatim) - anything else
+  # is rejected, and when the variable is unset CPack silently falls back to
+  # its "no license provided" placeholder. The LICENSE file has no
+  # extension, so copy it to LICENSE.txt in the build tree and point CPack
+  # at that; CPack's conversion produces the RTF the license dialog renders.
+  configure_file("${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+                 "${CMAKE_CURRENT_BINARY_DIR}/LICENSE.txt" COPYONLY)
+  set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_BINARY_DIR}/LICENSE.txt")
+
+  # Start menu entry: the WIX generator creates shortcuts only for the
+  # executables listed in CPACK_PACKAGE_EXECUTABLES - pairs of an executable
+  # file name (without extension; CPack appends ".exe" when matching) and the
+  # shortcut label. Without this the installer leaves no Start menu entry,
+  # and no uninstall shortcut either (CPack emits that only alongside menu
+  # shortcuts). The label matches the application name in settings.cppm; the
+  # Start menu folder defaults to CPACK_PACKAGE_NAME.
+  set(CPACK_PACKAGE_EXECUTABLES "workouteditor" "WorkoutEditor")
 else()
   set(CPACK_GENERATOR "TGZ")
 endif()
