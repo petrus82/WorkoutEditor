@@ -455,22 +455,22 @@ jobs:
           $msi = Get-ChildItem build -Filter "workouteditor-*.msi" | Select-Object -First 1
           if (-not $msi) { throw "MSI not found" }
           # Regression guard: the MSI must carry the project's GPL-3 license
-          # text in its License table, not CPack's "no license provided"
-          # placeholder (CPACK_RESOURCE_FILE_LICENSE in cmake/packaging.cmake).
+          # text, not CPack's "no license provided" placeholder
+          # (CPACK_RESOURCE_FILE_LICENSE in cmake/packaging.cmake). WiX embeds
+          # the license RTF as the Text of the license dialog's ScrollableText
+          # control, so the GPL header must appear in the Control table.
           $installer = New-Object -ComObject WindowsInstaller.Installer
           $database = $installer.GetType().InvokeMember(
             "OpenDatabase", "InvokeMethod", $null, $installer, @($msi.FullName, 0))
+          $backtick = [char]96
+          $sql = "SELECT ${backtick}Text${backtick} FROM ${backtick}Control${backtick} WHERE ${backtick}Text${backtick} LIKE '%GNU GENERAL PUBLIC LICENSE%'"
           $view = $database.GetType().InvokeMember(
-            "OpenView", "InvokeMethod", $null, $database,
-            "SELECT ``License`` FROM ``License``")
+            "OpenView", "InvokeMethod", $null, $database, @($sql))
           try {
             $null = $view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null)
             $record = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
-            if ($null -eq $record) { throw "MSI has no License table entry" }
-            $licenseText = $record.GetType().InvokeMember(
-              "StringData", "GetProperty", $null, $record, 1)
-            if ($licenseText -notmatch "GNU GENERAL PUBLIC LICENSE") {
-              throw "MSI license is not the GPL-3 text"
+            if ($null -eq $record) {
+              throw "MSI license text does not contain the GPL-3 header"
             }
           } finally {
             $null = $view.GetType().InvokeMember("Close", "InvokeMethod", $null, $view, $null)

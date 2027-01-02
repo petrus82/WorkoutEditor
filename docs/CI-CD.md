@@ -62,7 +62,8 @@ Jobs:
   libstdc++ ABI; `win64_llvm_mingw` is libc++-built and its std-crossing
   exports do not link), GarminFit
   built from source (static library), Release build, `ctest`, WiX v3 MSI via
-  CPack plus a portable ZIP, MSI silent install/uninstall verification.
+  CPack plus a portable ZIP, and MSI verification by silent install/uninstall
+  (embedded GPL-3 license text, Start menu entry, deployed file inventory).
 - **`release`** — only for `v*` tags, needs both build jobs, publishes the GitHub
   Release (MSI + tarball + SHA-256 sidecars). Tags containing `-` (e.g.
   `v0.1.0-rc1`) are published as pre-releases.
@@ -219,6 +220,8 @@ install step.
   `win64_llvm_mingw` is libc++-built and its std-crossing exports do not link.
   There is no MSVC preset: MSVC currently hits the modules ICE described
   there and cannot build the project.
-- **The Windows MSI was not executable-verified locally** (Linux-only dev
-  machine); the workflow verifies it by silent install/uninstall on the runner
-  and checks the deployed file inventory.
+- **The Windows MSI was not executable-verified on native Windows** (Linux-only
+  dev machine; the installer can additionally be smoke-tested under wine in a
+  throwaway WINEPREFIX). The workflow verifies it by silent install/uninstall on
+  the runner, checking the embedded GPL-3 license text, the Start menu entry and
+  the deployed file inventory.
