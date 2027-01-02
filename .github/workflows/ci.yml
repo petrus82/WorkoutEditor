@@ -454,6 +454,27 @@ jobs:
         run: |
           $msi = Get-ChildItem build -Filter "workouteditor-*.msi" | Select-Object -First 1
           if (-not $msi) { throw "MSI not found" }
+          # Regression guard: the MSI must carry the project's GPL-3 license
+          # text in its License table, not CPack's "no license provided"
+          # placeholder (CPACK_RESOURCE_FILE_LICENSE in cmake/packaging.cmake).
+          $installer = New-Object -ComObject WindowsInstaller.Installer
+          $database = $installer.GetType().InvokeMember(
+            "OpenDatabase", "InvokeMethod", $null, $installer, @($msi.FullName, 0))
+          $view = $database.GetType().InvokeMember(
+            "OpenView", "InvokeMethod", $null, $database,
+            "SELECT ``License`` FROM ``License``")
+          try {
+            $null = $view.GetType().InvokeMember("Execute", "InvokeMethod", $null, $view, $null)
+            $record = $view.GetType().InvokeMember("Fetch", "InvokeMethod", $null, $view, $null)
+            if ($null -eq $record) { throw "MSI has no License table entry" }
+            $licenseText = $record.GetType().InvokeMember(
+              "StringData", "GetProperty", $null, $record, 1)
+            if ($licenseText -notmatch "GNU GENERAL PUBLIC LICENSE") {
+              throw "MSI license is not the GPL-3 text"
+            }
+          } finally {
+            $null = $view.GetType().InvokeMember("Close", "InvokeMethod", $null, $view, $null)
+          }
           $installLog = Join-Path $env:RUNNER_TEMP "msi-install.log"
           $proc = Start-Process msiexec -Wait -PassThru -ArgumentList @(
             "/i", "`"$($msi.FullName)`"", "/qn", "/L*v", "`"$installLog`"")
@@ -474,12 +495,32 @@ jobs:
               throw "Installed application is missing $required"
             }
           }
+          # Regression guard: the installer must create a Start menu entry
+          # (CPACK_PACKAGE_EXECUTABLES in cmake/packaging.cmake). The silent
+          # install runs elevated, so the shortcut normally lands in the
+          # all-users Start Menu; the per-user location is checked as well.
+          $menuDirs = @(
+            "C:\ProgramData\Microsoft\Windows\Start Menu\Programs\WorkoutEditor",
+            (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\WorkoutEditor"))
+          $menuEntry = $menuDirs |
+            Where-Object { Test-Path (Join-Path $_ "WorkoutEditor.lnk") } |
+            Select-Object -First 1
+          if (-not $menuEntry) {
+            throw "No Start menu entry (WorkoutEditor.lnk) after install"
+          }
           $uninstallLog = Join-Path $env:RUNNER_TEMP "msi-uninstall.log"
           $proc = Start-Process msiexec -Wait -PassThru -ArgumentList @(
             "/x", "`"$($msi.FullName)`"", "/qn", "/L*v", "`"$uninstallLog`"")
           if ($proc.ExitCode -ne 0) {
             if (Test-Path $uninstallLog) { Get-Content $uninstallLog -Tail 40 }
             throw "msiexec uninstall failed with exit code $($proc.ExitCode)"
+          }
+          # The RemoveFolder entries must clean the Start menu folder on
+          # uninstall.
+          foreach ($dir in $menuDirs) {
+            if (Test-Path $dir) {
+              throw "Start menu folder still present after uninstall: $dir"
+            }
           }
 
       - name: Upload Windows artifacts
