@@ -575,6 +575,17 @@ void registerUiTests ()
                             "initial view shown first");
         });
 
+  // The window icon loads from the compiled resource: a null icon would mean
+  // the qrc entry or the SVG image plugin is missing at runtime.
+  registry.add ("mainwindow.windowIcon",
+                [] (testing::FailureCollector &checks)
+                  {
+                    GlobalStateGuard globalStateGuard;
+                    MainWindowUI window;
+                    checks.checkTrue (!window.windowIcon ().isNull (),
+                                      "window icon loaded from the resource");
+                  });
+
   registry.add (
       "mainwindow.ftpUpdate",
       [] (testing::FailureCollector &checks)

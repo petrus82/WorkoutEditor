@@ -168,6 +168,51 @@ void registerFileWorkflowTests ()
                           "open synchronizes duration units to minutes");
         });
 
+  // The title bar shows the application name alone without a file
+  // association and the application name plus the file's base name — the
+  // filename without its path — with one; a save-as adopts the new name and
+  // New clears the association again.
+  registry.add (
+      "file.windowTitleFollowsFileAssociation",
+      [] (testing::FailureCollector &checks)
+        {
+          QTemporaryDir directory;
+          checks.requireTrue (directory.isValid (),
+                              "temporary directory is available");
+          const auto filePath{ temporaryPath (directory, "VO2max.fit") };
+          auto workout{ makeFileWorkout () };
+          const auto saved{ workout.saveFile (filePath) };
+          checks.requireTrue (saved.has_value (),
+                              "integration fixture can be written");
+
+          MainWindowFixture fixture;
+          checks.checkEq (fixture.window ().windowTitle (),
+                          QStringLiteral ("WorkoutEditor"),
+                          "title shows the application name alone without a "
+                          "file");
+
+          fixture.openFile (QString::fromStdString (filePath.string ()));
+          checks.checkEq (fixture.window ().windowTitle (),
+                          QStringLiteral ("WorkoutEditor - VO2max.fit"),
+                          "title shows the application name plus the file "
+                          "base name");
+
+          const auto savedPath{ temporaryPath (directory, "saved.plan") };
+          fixture.saveFileAs (savedPath);
+          checks.checkEq (fixture.window ().windowTitle (),
+                          QStringLiteral ("WorkoutEditor - saved.plan"),
+                          "save-as adopts the new base name in the title");
+
+          const auto newResult{
+            fixture.startNewWorkout (QDialogButtonBox::Yes),
+          };
+          checks.checkTrue (newResult.dialogSeen && newResult.clicked,
+                            "confirmation dialog is answered");
+          checks.checkEq (fixture.window ().windowTitle (),
+                          QStringLiteral ("WorkoutEditor"),
+                          "New clears the file association from the title");
+        });
+
   registry.add (
       "file.failedOpenPreservesWorkout",
       [] (testing::FailureCollector &checks)

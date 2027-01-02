@@ -14,6 +14,12 @@ using namespace Qt::StringLiterals;
 using namespace QColorConstants;
 using namespace Colors;
 
+namespace
+{
+// Qt resource path of the application icon, compiled from icons.qrc.
+constexpr std::string_view appIconResource{ ":/icons/cyclist-icon.svg" };
+} // namespace
+
 /**
  * @brief Constructs the main window: menu, toolbar, splitter panels and
  *        selection wiring.
@@ -32,6 +38,12 @@ MainWindowUI::MainWindowUI ()
       m_workout (std::make_unique<Workouts::Workout> (initialWorkoutName,
                                                       initialWorkoutNotes))
 {
+  // Window chrome: the icon from the compiled resource and the title from
+  // the (still empty) file association.
+  setWindowIcon (QIcon{
+      QString::fromUtf8 (appIconResource.data (), appIconResource.size ()) });
+  updateWindowTitle ();
+
   // Relative intensity units need a usable capacity as soon as a new
   // workout is created.
   Workouts::Workout::setFtp (defaultFtpWatts);
@@ -60,6 +72,26 @@ MainWindowUI::MainWindowUI ()
   m_splitter->setStretchFactor (1, 1);
   m_splitter->setStretchFactor (2, 0);
   m_splitter->setSizes ({ leftPanelWidth, centerPanelWidth, rightPanelWidth });
+}
+
+/**
+ * @brief Updates the window title from the current file association.
+ *
+ * @post Without a file association the title is the application name alone;
+ *       with one it is the application name followed by the file's base name
+ *       — the filename without its path — separated by " - ".
+ */
+void MainWindowUI::updateWindowTitle ()
+{
+  const auto applicationName{
+    QString::fromUtf8 (AppSettings::applicationName.data (),
+                       AppSettings::applicationName.size ()),
+  };
+  const auto fileBaseName{ QFileInfo (m_fileName).fileName () };
+  setWindowTitle (
+      fileBaseName.isEmpty ()
+          ? applicationName
+          : QObject::tr ("%1 - %2").arg (applicationName, fileBaseName));
 }
 
 /**

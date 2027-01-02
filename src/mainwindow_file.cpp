@@ -121,6 +121,7 @@ MainWindowUI::adoptWorkout (std::unique_ptr<Workouts::Workout> openedWorkout,
   clearIntervalSelection ();
   m_workout = std::move (openedWorkout);
   m_fileName = std::move (fileName);
+  updateWindowTitle ();
   // The new workout has no selected interval yet, so no differing targets
   // are on display; the flag follows the next populated selection.
   m_intensityTargetsDiffer = false;
@@ -557,6 +558,7 @@ void MainWindowUI::saveFileAsSelected (
   if (auto result{ m_workout->saveFile (file) }; result)
     {
       m_fileName = QString::fromStdString (file.string ());
+      updateWindowTitle ();
       markClean ();
     }
   else

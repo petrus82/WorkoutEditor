@@ -98,6 +98,12 @@ private:
 
   void openFile ();
 
+  // Updates the window title from the current file association: the
+  // application name alone while no file is associated, the application name
+  // followed by the file's base name — the filename without its path — once
+  // one is. Called wherever m_fileName changes and once during construction.
+  void updateWindowTitle ();
+
   // Injectable counterpart of the dialog-driven open action. Tests and the
   // production action share validation, adoption, and error handling.
   void openFileSelected (const std::optional<QString> &selectedFile);

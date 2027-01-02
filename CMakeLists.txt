@@ -143,6 +143,7 @@ endif()
 
 qt_add_executable(${PROJECT_NAME}
   src/main.cpp
+  icons.qrc
   ${SOURCE_FILES}
 )
 
@@ -196,6 +197,7 @@ set(TEST_MODULE_FILES
 # modules), no gtest, no moc. Runs offscreen for headless UI tests; the
 # library tests run under the same QApplication but need no display.
 add_executable(Tests
+  icons.qrc
   ${TEST_SOURCE_FILES}
 )
 target_sources(Tests

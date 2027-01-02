@@ -1,0 +1,171 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- WorkoutEditor app icon: idealized cyclist on a road bike, hard-training pose.
+     Bike and cyclist in hardcoded orange; speed lines hardcoded light gray
+     with opacity. -->
+
+<svg
+   viewBox="0 0 64 64"
+   fill="none"
+   stroke="currentColor"
+   stroke-linecap="round"
+   stroke-linejoin="round"
+   version="1.1"
+   id="svg21"
+   sodipodi:docname="cyclist-icon.svg"
+   inkscape:version="1.4.4 (dcaf3e7d9e, 2026-05-05)"
+   inkscape:export-filename="cyclist-icon.png"
+   inkscape:export-xdpi="96"
+   inkscape:export-ydpi="96"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <defs
+     id="defs21" />
+  <sodipodi:namedview
+     id="namedview21"
+     pagecolor="#ffffff"
+     bordercolor="#000000"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:zoom="16"
+     inkscape:cx="20.25"
+     inkscape:cy="31.03125"
+     inkscape:window-width="1920"
+     inkscape:window-height="1134"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="svg21" />
+  <!-- speed lines (effort / motion) -->
+  <g
+     stroke-width="2.5"
+     stroke="#9e9e9e"
+     opacity="0.75"
+     id="g3"
+     inkscape:label="Speed"
+     transform="translate(1.3125,-5.5)">
+    <path
+       d="m 5.5,34.5625 h 5"
+       id="path3" />
+    <path
+       d="m 1.875,27.8125 h 6"
+       id="path2"
+       style="fill:none" />
+    <path
+       d="m 3.125,21.5 h 8"
+       id="path1" />
+  </g>
+  <!-- wheels -->
+  <!-- road bike frame (diamond frame + fork + drop handlebar) -->
+  <g
+     stroke-width="3"
+     stroke="#f97316"
+     id="g13"
+     inkscape:label="Bike">
+    <path
+       d="M 28,46.994388 20.093294,26.12037"
+       id="path6"
+       sodipodi:nodetypes="cc"
+       inkscape:label="Seattube" />
+    <!-- seat tube -->
+    <!-- down tube -->
+    <!-- top tube -->
+    <!-- chainstay -->
+    <!-- seatstay -->
+    <!-- fork -->
+    <!-- drop bar -->
+    <!-- saddle -->
+    <path
+       style="fill:none;stroke-width:3;stroke-dasharray:none"
+       d="m 51.486083,29.103592 c 4.594137,-0.550397 4.856122,4.602737 0,5.387205"
+       id="path23"
+       sodipodi:nodetypes="cc"
+       inkscape:highlight-color="#000000"
+       sodipodi:insensitive="true"
+       inkscape:label="Handlebar" />
+    <path
+       d="M 45.060606,29.359147 45.443459,35.821658 49,47"
+       id="path11"
+       sodipodi:nodetypes="ccc"
+       inkscape:label="Fork" />
+    <circle
+       cx="49"
+       cy="47"
+       r="9.5"
+       id="circle4"
+       style="fill:none;fill-opacity:1"
+       inkscape:label="Frontwheel" />
+    <circle
+       cx="15"
+       cy="47"
+       r="9.5"
+       id="circle3"
+       inkscape:label="Backwheel" />
+    <path
+       style="fill:none;fill-opacity:1;stroke-width:3;stroke-dasharray:none;stroke-opacity:1"
+       d="M 18.5,25.125 23.125,25"
+       id="path4"
+       sodipodi:nodetypes="cc"
+       inkscape:label="Saddle" />
+    <path
+       d="M 23.226711,34.829406 15,47"
+       id="path10"
+       sodipodi:nodetypes="cc"
+       inkscape:label="Seatstay" />
+    <path
+       d="M 28.287318,47.138047 15,47"
+       id="path9"
+       sodipodi:nodetypes="cc"
+       inkscape:label="Chainstay" />
+    <path
+       d="M 21.712682,29.14927 51.31257,29.071829"
+       id="path8"
+       sodipodi:nodetypes="cc"
+       inkscape:label="Tobtube" />
+    <path
+       d="M 28.502806,47.209877 44.701459,33.166105"
+       id="path7"
+       sodipodi:nodetypes="cc"
+       inkscape:label="Downtube" />
+  </g>
+  <!-- drivetrain: chainring, cranks -->
+  <!-- rider: low, aggressive training posture -->
+  <!-- head -->
+  <!-- sweat drop -->
+  <!-- road -->
+  <g
+     stroke="#f97316"
+     id="g1"
+     inkscape:label="Cyclist">
+    <path
+       d="m 44.111111,16.930976 -3.915263,5.353535 10.022446,9.652077"
+       id="path17"
+       sodipodi:nodetypes="ccc"
+       inkscape:label="Arms"
+       style="stroke-width:3;stroke-dasharray:none;stroke-opacity:1" />
+    <path
+       d="m 25.146464,24.12963 9.516836,9.494387 -10.423681,9.90292"
+       id="path18"
+       sodipodi:nodetypes="ccc"
+       inkscape:label="Legs"
+       style="stroke-width:3;stroke-dasharray:none;fill:none;fill-opacity:1;stroke-opacity:1" />
+    <path
+       style="fill:none;stroke-width:3;stroke-dasharray:none"
+       d="m 24.565657,23.775533 6.967452,-7.25477 12.354657,-0.215488"
+       id="path24"
+       sodipodi:nodetypes="ccc"
+       inkscape:label="Back" />
+    <circle
+       cx="48.826599"
+       cy="13.074636"
+       r="4.5"
+       fill="#f97316"
+       stroke="none"
+       id="circle19"
+       inkscape:label="Head" />
+  </g>
+</svg>
